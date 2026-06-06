@@ -182,3 +182,11 @@
 - 数据集按采集会话和环境划分，禁止随机切割重叠窗口造成数据泄漏。
 - 测量区域准确率与混淆矩阵、轨迹转换准确率、疑似跌倒精确率/召回率、误报率、检测延迟、包率/丢包率、CPU/堆内存和节点失效降级。
 - 对照实验包括：单节点与三节点融合、固定与自动选择子载波、固定与自适应阈值、纯规则与轻量验证器。
+
+## 实施辅助 Skill 审计
+
+- 采用 `obra/superpowers` 的 `subagent-driven-development` 工作流思想：每个任务使用新实现代理，并按“规格符合性审查 → 代码质量审查”顺序通过双重门禁。仓库使用 MIT 许可证。
+- `adamlipecz/esp32-firmware-engineer-skill` 对 ESP-IDF、FreeRTOS、日志、构建和硬件 bring-up 有直接参考价值，但仓库根目录未发现明确许可证，且其“硬件信息不全就停止”的规则不适合主机端算法先行路线；只阅读参考清单，不安装或复制模板。
+- `jeffallan/claude-skills@embedded-systems` 为 MIT，但内容较通用并大量使用 STM32 示例，与现有 ESP-IDF 方案和测试计划重叠，不引入。
+- Trail of Bits `c-review` 来源可信，但其说明明确不适用于 embedded/bare-metal；不作为本项目常规审查流程。代码质量代理仍重点检查边界、整数溢出、内存生命周期和并发安全。
+- 上下文管理继续使用 `planning-with-files`，并新增精简交接检查点；不安装来源较弱、安装量较低的上下文压缩类 skill。

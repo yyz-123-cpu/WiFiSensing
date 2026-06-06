@@ -1,0 +1,29 @@
+# 当前实施上下文
+
+更新日期：2026-06-06
+
+## 当前目标
+
+执行 `docs/superpowers/plans/2026-06-06-phase-1-single-link-csi-foundation.md`，建立可测试的单链路 CSI 基础。
+
+## 当前状态
+
+- 分支：`codex/phase-1-single-link-csi`
+- 已确认设计：`docs/superpowers/specs/2026-06-06-wifi-sensing-safety-system-design.md`
+- 当前任务：Task 1，建立 ESP-IDF 工程与主机 CTest 脚手架
+- 目前没有连接到电脑的串口设备
+- ESP-IDF 可用版本：`E:\software\Espressif\frameworks\esp-idf-v5.5.1`
+- Python 环境：`E:\software\Espressif\python_env\idf5.5_py3.11_env`
+- 主机 C 编译器：`D:\vscode\mingw64\bin\gcc.exe`
+
+## 执行规则
+
+- 每个任务使用独立实现代理，不并行派发会写同一工作区的实现任务。
+- 实现代理必须先测试失败，再最小实现，再验证并提交。
+- 每个任务提交后先做规格符合性审查，再做代码质量审查；问题修复并复审后才能进入下一任务。
+- `.research` 只用于调研，不纳入项目提交。
+- 主线程只保留协调信息；重要决定、测试结果和阻塞写入磁盘文件。
+
+## 下一步
+
+派发 Task 1 实现代理，完成脚手架、主机 smoke test 和 ESP-IDF 首次构建。
