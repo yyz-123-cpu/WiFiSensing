@@ -1,0 +1,6 @@
+/.research/
+/build/
+/firmware/build*/
+/firmware/sdkconfig
+*.jsonl
+__pycache__/

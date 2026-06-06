@@ -1,0 +1,14 @@
+menu "WiFi sensing"
+
+    choice SENSING_ROLE
+        prompt "Build role"
+        default SENSING_ROLE_COORDINATOR
+
+        config SENSING_ROLE_COORDINATOR
+            bool "Coordinator"
+
+        config SENSING_ROLE_RECEIVER
+            bool "Receiver"
+    endchoice
+
+endmenu
