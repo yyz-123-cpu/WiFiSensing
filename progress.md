@@ -36,3 +36,5 @@
 - 创建开发分支 `codex/phase-1-single-link-csi`，开始执行第一阶段任务。
 - Task 1 主机 CTest 已通过；发现 ESP-IDF v5.5.1 Windows Kconfig 对中文工作区路径转码失败，改用指向同一仓库的临时 ASCII 路径映射完成后续构建。
 - Task 1 完成：建立 ESP-IDF/ESP32-S3 固件和主机 CTest 脚手架；真实经历 RED/GREEN，IDF v5.5.1 构建成功；规格审查与代码质量审查通过。提交 `c2187ef`。
+- Task 2 实现完成并提交 `152c753`：新增 CSI 帧类型、输入质量门控、I/Q 幅值转换及完整边界测试；host CTest 与 ESP-IDF 增量构建通过。
+- 纯只读审查代理多次出现调度空转；后续由下一任务的独立实现代理先完成上一任务的规格与质量审查，审查通过后才允许继续实现。

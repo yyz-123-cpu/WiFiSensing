@@ -1,4 +1,4 @@
-# 当前实施上下文
+# 当前实施上下文（精简检查点）
 
 更新日期：2026-06-06
 
@@ -10,12 +10,17 @@
 
 - 分支：`codex/phase-1-single-link-csi`
 - 已确认设计：`docs/superpowers/specs/2026-06-06-wifi-sensing-safety-system-design.md`
-- 当前任务：Task 2，CSI 帧类型、幅值转换与质量门控
+- 当前任务：Task 2 审查收尾，随后进入 Task 3
 - 目前没有连接到电脑的串口设备
 - ESP-IDF 可用版本：`E:\software\Espressif\frameworks\esp-idf-v5.5.1`
 - Python 环境：`E:\software\Espressif\python_env\idf5.5_py3.11_env`
 - 主机 C 编译器：`D:\vscode\mingw64\bin\gcc.exe`
 - ESP-IDF 在中文工作区路径下会把 `D:\WiFi感知` 错转码为 `D:\WiFi鎰熺煡`；IDF 构建必须通过指向同一仓库的临时 ASCII 路径映射执行。
+
+## 已完成提交
+
+- `c2187ef`：Task 1 工程脚手架、主机 CTest、ESP-IDF 首次构建；双审查通过。
+- `152c753`：Task 2 CSI 帧类型、质量门控、I/Q 幅值转换和边界测试；host CTest 与 IDF 增量构建通过，等待最终独立审查结论。
 
 ## 执行规则
 
@@ -24,7 +29,8 @@
 - 每个任务提交后先做规格符合性审查，再做代码质量审查；问题修复并复审后才能进入下一任务。
 - `.research` 只用于调研，不纳入项目提交。
 - 主线程只保留协调信息；重要决定、测试结果和阻塞写入磁盘文件。
+- 审查代理若自行遍历导致空转，改为向独立代理提供完整差异与明确审查清单；不得省略审查结论。
 
 ## 下一步
 
-Task 1 已完成并通过规格与代码质量审查，提交为 `c2187ef`。主机 CTest 通过；ESP-IDF v5.5.1 构建成功，固件约 0x32ed0 字节。下一步派发 Task 2 实现代理。
+取得 Task 2 最终独立审查结论；通过后更新进展并派发 Task 3（Welford 在线统计与 Hampel 过滤）。
