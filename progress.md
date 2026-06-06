@@ -34,3 +34,5 @@
 - 用户选择子代理驱动执行，并要求主动控制上下文规模。
 - 调研公开 agent skills，决定采用 `obra/superpowers` 的逐任务双审查流程；ESP32 专项 skill 仅作参考，不引入不适用或许可不清的技能。
 - 创建开发分支 `codex/phase-1-single-link-csi`，开始执行第一阶段任务。
+- Task 1 主机 CTest 已通过；发现 ESP-IDF v5.5.1 Windows Kconfig 对中文工作区路径转码失败，改用指向同一仓库的临时 ASCII 路径映射完成后续构建。
+- Task 1 完成：建立 ESP-IDF/ESP32-S3 固件和主机 CTest 脚手架；真实经历 RED/GREEN，IDF v5.5.1 构建成功；规格审查与代码质量审查通过。提交 `c2187ef`。

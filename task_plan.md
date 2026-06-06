@@ -53,3 +53,4 @@
 | GitHub REST API 匿名额度耗尽 | 1 | 停止重复调用，改用 GitHub 页面、原始文件和 `git ls-remote` 调研 |
 | 批量浅克隆在 `ESP-Fi-HAR` 检出时网络中断 | 2 | 用户确认临时断网；重试仍在大型数据集对象处中断，改用稀疏检出只取算法代码 |
 | 首次并行派发 skill 审计代理时同时指定 `fork_context` 和 `agent_type` | 1 | 工具不允许该组合；改为无历史上下文的独立 explorer 代理 |
+| ESP-IDF v5.5.1 在 Windows 中文工作区路径下生成 Kconfig 文件失败 | 2 | 工具将 `D:\WiFi感知` 错转码为不存在的路径；后续通过指向同一仓库的临时 ASCII 路径映射执行 IDF 构建 |

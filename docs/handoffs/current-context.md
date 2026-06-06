@@ -10,11 +10,12 @@
 
 - 分支：`codex/phase-1-single-link-csi`
 - 已确认设计：`docs/superpowers/specs/2026-06-06-wifi-sensing-safety-system-design.md`
-- 当前任务：Task 1，建立 ESP-IDF 工程与主机 CTest 脚手架
+- 当前任务：Task 2，CSI 帧类型、幅值转换与质量门控
 - 目前没有连接到电脑的串口设备
 - ESP-IDF 可用版本：`E:\software\Espressif\frameworks\esp-idf-v5.5.1`
 - Python 环境：`E:\software\Espressif\python_env\idf5.5_py3.11_env`
 - 主机 C 编译器：`D:\vscode\mingw64\bin\gcc.exe`
+- ESP-IDF 在中文工作区路径下会把 `D:\WiFi感知` 错转码为 `D:\WiFi鎰熺煡`；IDF 构建必须通过指向同一仓库的临时 ASCII 路径映射执行。
 
 ## 执行规则
 
@@ -26,4 +27,4 @@
 
 ## 下一步
 
-派发 Task 1 实现代理，完成脚手架、主机 smoke test 和 ESP-IDF 首次构建。
+Task 1 已完成并通过规格与代码质量审查，提交为 `c2187ef`。主机 CTest 通过；ESP-IDF v5.5.1 构建成功，固件约 0x32ed0 字节。下一步派发 Task 2 实现代理。
