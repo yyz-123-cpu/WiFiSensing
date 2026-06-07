@@ -5,6 +5,17 @@
 
 #define SENSING_CALIBRATION_MEAN_EPSILON 0.000001f
 #define SENSING_CALIBRATION_STDDEV_FLOOR 0.001f
+#define SENSING_Z_SCORE_CLIP 6.0f
+#define SENSING_HAMPEL_THRESHOLD 3.0f
+#define SENSING_MOTION_DELTA_SCALE 2.0f
+#define SENSING_MOTION_STDDEV_SCALE 1.5f
+#define SENSING_PRESENCE_DISTANCE_SCALE 1.5f
+#define SENSING_IMPACT_DISTANCE_SCALE 4.0f
+#define SENSING_IMPACT_PHASE_SCALE 1.5f
+#define SENSING_PRESENCE_DISTANCE_WEIGHT 0.6f
+#define SENSING_PRESENCE_MOTION_WEIGHT 0.4f
+#define SENSING_PI 3.14159265358979323846f
+#define SENSING_TWO_PI (2.0f * SENSING_PI)
 
 static void sensing_sort_floats(float *values, size_t length)
 {
@@ -222,5 +233,288 @@ bool sensing_calibrator_finalize(const sensing_calibrator_t *calibrator,
         calibration->baseline_stddev[index] =
             stddev < SENSING_CALIBRATION_STDDEV_FLOOR ? SENSING_CALIBRATION_STDDEV_FLOOR : stddev;
     }
+    return true;
+}
+
+static float sensing_clamp_score(float value)
+{
+    if (!isfinite(value) || value <= 0.0f) {
+        return 0.0f;
+    }
+    return value >= 1.0f ? 1.0f : value;
+}
+
+static bool sensing_pipeline_calibration_is_valid(const sensing_calibration_t *calibration)
+{
+    if (calibration == NULL || calibration->count != SENSING_SELECTED_SUBCARRIERS) {
+        return false;
+    }
+
+    for (size_t index = 0; index < calibration->count; index++) {
+        if (!isfinite(calibration->baseline_mean[index]) ||
+            !isfinite(calibration->baseline_stddev[index]) ||
+            !(calibration->baseline_stddev[index] > 0.0f)) {
+            return false;
+        }
+        if (index > 0 &&
+            calibration->indices[index] - calibration->indices[index - 1] < 2) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool sensing_pipeline_frame_is_usable(const sensing_pipeline_t *pipeline,
+                                             const sensing_csi_frame_t *frame)
+{
+    if (!sensing_frame_is_valid(frame)) {
+        return false;
+    }
+
+    const size_t subcarrier_count = frame->csi_len / 2;
+    for (size_t index = 0; index < pipeline->calibration.count; index++) {
+        if (pipeline->calibration.indices[index] >= subcarrier_count) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void sensing_pipeline_update_quality(sensing_pipeline_t *pipeline)
+{
+    const float quality = pipeline->total_pushes == 0
+                              ? 0.0f
+                              : (float)((double)pipeline->valid_pushes /
+                                        (double)pipeline->total_pushes);
+
+    pipeline->feature.quality_score = sensing_clamp_score(quality);
+    pipeline->feature.loss_rate = sensing_clamp_score(1.0f - quality);
+}
+
+static void sensing_ring_push(float *values,
+                              size_t capacity,
+                              size_t *count,
+                              size_t *next,
+                              float value)
+{
+    values[*next] = value;
+    *next = (*next + 1) % capacity;
+    if (*count < capacity) {
+        (*count)++;
+    }
+}
+
+static float sensing_pipeline_raw_distance(const sensing_pipeline_t *pipeline,
+                                           const sensing_csi_frame_t *frame)
+{
+    float distance = 0.0f;
+
+    for (size_t index = 0; index < pipeline->calibration.count; index++) {
+        const size_t csi_index = pipeline->calibration.indices[index] * 2;
+        const float amplitude = sensing_iq_amplitude(frame->csi[csi_index],
+                                                     frame->csi[csi_index + 1]);
+        float z_score = fabsf((amplitude - pipeline->calibration.baseline_mean[index]) /
+                              pipeline->calibration.baseline_stddev[index]);
+
+        if (z_score > SENSING_Z_SCORE_CLIP) {
+            z_score = SENSING_Z_SCORE_CLIP;
+        }
+        distance += z_score;
+    }
+    return distance / (float)pipeline->calibration.count;
+}
+
+static float sensing_pipeline_filtered_distance(const sensing_pipeline_t *pipeline,
+                                                float current_distance)
+{
+    float values[SENSING_HAMPEL_MAX_WINDOW];
+    size_t prior_count = pipeline->fast_count;
+
+    if (prior_count % 2 != 0) {
+        prior_count--;
+    }
+    const size_t center = prior_count / 2;
+    const size_t first = (pipeline->fast_next + SENSING_FAST_WINDOW - prior_count) %
+                         SENSING_FAST_WINDOW;
+
+    for (size_t index = 0; index < prior_count; index++) {
+        const size_t target = index < center ? index : index + 1;
+        values[target] = pipeline->fast_distance[(first + index) % SENSING_FAST_WINDOW];
+    }
+    values[center] = current_distance;
+    return sensing_hampel_center(values, prior_count + 1, SENSING_HAMPEL_THRESHOLD);
+}
+
+static float sensing_pipeline_phase_acceleration(sensing_pipeline_t *pipeline,
+                                                 const sensing_csi_frame_t *frame)
+{
+    const size_t csi_index = pipeline->calibration.indices[0] * 2;
+    const float phase = atan2f((float)frame->csi[csi_index],
+                              (float)frame->csi[csi_index + 1]);
+    float acceleration = 0.0f;
+
+    if (!pipeline->has_phase) {
+        pipeline->previous_phase = phase;
+        pipeline->unwrapped_phase = phase;
+        pipeline->has_phase = true;
+        return 0.0f;
+    }
+
+    float phase_delta = phase - pipeline->previous_phase;
+    while (phase_delta > SENSING_PI) {
+        phase_delta -= SENSING_TWO_PI;
+    }
+    while (phase_delta < -SENSING_PI) {
+        phase_delta += SENSING_TWO_PI;
+    }
+
+    const float previous_unwrapped = pipeline->unwrapped_phase;
+    pipeline->unwrapped_phase += phase_delta;
+    const float velocity = pipeline->unwrapped_phase - previous_unwrapped;
+    if (pipeline->has_phase_velocity) {
+        acceleration = velocity - pipeline->previous_phase_velocity;
+    } else {
+        pipeline->has_phase_velocity = true;
+    }
+
+    pipeline->previous_phase = phase;
+    pipeline->previous_phase_velocity = velocity;
+    return fabsf(acceleration);
+}
+
+static float sensing_ring_peak(const float *values, size_t capacity, size_t count, size_t next)
+{
+    float peak = 0.0f;
+    const size_t first = (next + capacity - count) % capacity;
+
+    for (size_t index = 0; index < count; index++) {
+        const float value = fabsf(values[(first + index) % capacity]);
+        if (value > peak) {
+            peak = value;
+        }
+    }
+    return peak;
+}
+
+static void sensing_pipeline_update_activity(sensing_pipeline_t *pipeline)
+{
+    float sum = 0.0f;
+    float sum_squares = 0.0f;
+    float delta_sum = 0.0f;
+    float previous = 0.0f;
+    const size_t first = (pipeline->medium_next + SENSING_MEDIUM_WINDOW -
+                          pipeline->medium_count) %
+                         SENSING_MEDIUM_WINDOW;
+
+    for (size_t index = 0; index < pipeline->medium_count; index++) {
+        const float value = pipeline->medium_distance[(first + index) % SENSING_MEDIUM_WINDOW];
+        sum += value;
+        sum_squares += value * value;
+        if (index > 0) {
+            delta_sum += fabsf(value - previous);
+        }
+        previous = value;
+    }
+
+    const float count = (float)pipeline->medium_count;
+    const float mean = pipeline->medium_count == 0 ? 0.0f : sum / count;
+    const float variance = pipeline->medium_count < 2
+                               ? 0.0f
+                               : fmaxf(0.0f, sum_squares / count - mean * mean);
+    const float mean_delta = pipeline->medium_count < 2
+                                 ? 0.0f
+                                 : delta_sum / (float)(pipeline->medium_count - 1);
+    const float delta_score = sensing_clamp_score(mean_delta / SENSING_MOTION_DELTA_SCALE);
+    const float variance_score =
+        sensing_clamp_score(sqrtf(variance) / SENSING_MOTION_STDDEV_SCALE);
+    const float motion = fmaxf(delta_score, variance_score);
+    const float distance_presence =
+        sensing_clamp_score(mean / SENSING_PRESENCE_DISTANCE_SCALE);
+
+    pipeline->feature.motion_score = sensing_clamp_score(motion);
+    pipeline->feature.presence_score =
+        sensing_clamp_score(SENSING_PRESENCE_DISTANCE_WEIGHT * distance_presence +
+                            SENSING_PRESENCE_MOTION_WEIGHT * motion);
+}
+
+bool sensing_pipeline_init(sensing_pipeline_t *pipeline,
+                           const sensing_calibration_t *calibration)
+{
+    if (pipeline == NULL) {
+        return false;
+    }
+    memset(pipeline, 0, sizeof(*pipeline));
+    if (!sensing_pipeline_calibration_is_valid(calibration)) {
+        return false;
+    }
+
+    pipeline->calibration = *calibration;
+    pipeline->initialized = true;
+    return true;
+}
+
+bool sensing_pipeline_push(sensing_pipeline_t *pipeline, const sensing_csi_frame_t *frame)
+{
+    if (pipeline == NULL || !pipeline->initialized) {
+        return false;
+    }
+
+    pipeline->total_pushes++;
+    if (!sensing_pipeline_frame_is_usable(pipeline, frame)) {
+        sensing_pipeline_update_quality(pipeline);
+        return false;
+    }
+    pipeline->valid_pushes++;
+    sensing_pipeline_update_quality(pipeline);
+
+    const float raw_distance = sensing_pipeline_raw_distance(pipeline, frame);
+    const float filtered_distance = sensing_pipeline_filtered_distance(pipeline, raw_distance);
+    const float phase_acceleration = sensing_pipeline_phase_acceleration(pipeline, frame);
+    const float distance_delta = pipeline->has_raw_distance
+                                     ? fabsf(raw_distance - pipeline->previous_raw_distance)
+                                     : 0.0f;
+    const float impact =
+        fmaxf(distance_delta / SENSING_IMPACT_DISTANCE_SCALE,
+              phase_acceleration / SENSING_IMPACT_PHASE_SCALE);
+
+    pipeline->fast_distance[pipeline->fast_next] = raw_distance;
+    pipeline->fast_phase_acceleration[pipeline->fast_next] = phase_acceleration;
+    pipeline->fast_next = (pipeline->fast_next + 1) % SENSING_FAST_WINDOW;
+    if (pipeline->fast_count < SENSING_FAST_WINDOW) {
+        pipeline->fast_count++;
+    }
+    sensing_ring_push(pipeline->medium_distance,
+                      SENSING_MEDIUM_WINDOW,
+                      &pipeline->medium_count,
+                      &pipeline->medium_next,
+                      filtered_distance);
+
+    pipeline->previous_raw_distance = raw_distance;
+    pipeline->has_raw_distance = true;
+    pipeline->feature.sequence = frame->sequence;
+    pipeline->feature.timestamp_ms = frame->timestamp_us / 1000;
+    pipeline->feature.baseline_distance = filtered_distance;
+    pipeline->feature.phase_acceleration_peak =
+        sensing_ring_peak(pipeline->fast_phase_acceleration,
+                          SENSING_FAST_WINDOW,
+                          pipeline->fast_count,
+                          pipeline->fast_next);
+    pipeline->feature.impact_score = sensing_clamp_score(impact);
+    if (!pipeline->has_first_rssi) {
+        pipeline->first_rssi = frame->rssi;
+        pipeline->has_first_rssi = true;
+    }
+    pipeline->feature.rssi_delta = (float)frame->rssi - (float)pipeline->first_rssi;
+    sensing_pipeline_update_activity(pipeline);
+    return true;
+}
+
+bool sensing_pipeline_get_feature(const sensing_pipeline_t *pipeline, sensing_feature_t *feature)
+{
+    if (pipeline == NULL || feature == NULL || !pipeline->initialized) {
+        return false;
+    }
+
+    *feature = pipeline->feature;
     return true;
 }

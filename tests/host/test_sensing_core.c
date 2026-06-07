@@ -7,6 +7,7 @@
 #define TEST_CALIBRATION_FRAMES 100
 #define TEST_CALIBRATION_CSI_BYTES 128
 #define TEST_CALIBRATION_SUBCARRIERS (TEST_CALIBRATION_CSI_BYTES / 2)
+#define TEST_PIPELINE_FRAMES 120
 
 static sensing_csi_frame_t sensing_test_frame(void)
 {
@@ -44,6 +45,64 @@ static void assert_calibration_is_zero(const sensing_calibration_t *calibration)
         TEST_ASSERT_EQUAL_INT(0, calibration->indices[index]);
         TEST_ASSERT_FLOAT_WITHIN(0.0f, 0.0f, calibration->baseline_mean[index]);
         TEST_ASSERT_FLOAT_WITHIN(0.0f, 0.0f, calibration->baseline_stddev[index]);
+    }
+}
+
+static sensing_calibration_t sensing_pipeline_calibration(void)
+{
+    sensing_calibration_t calibration = {0};
+
+    calibration.count = SENSING_SELECTED_SUBCARRIERS;
+    for (size_t index = 0; index < SENSING_SELECTED_SUBCARRIERS; index++) {
+        calibration.indices[index] = (uint8_t)((index + 1) * 4);
+        calibration.baseline_mean[index] = 50.0f;
+        calibration.baseline_stddev[index] = 2.0f;
+    }
+    return calibration;
+}
+
+static sensing_csi_frame_t sensing_pipeline_frame(uint32_t sequence, int8_t amplitude)
+{
+    sensing_csi_frame_t frame = sensing_test_frame();
+
+    frame.sequence = sequence;
+    frame.timestamp_us = sequence * 10000;
+    frame.csi_len = TEST_CALIBRATION_CSI_BYTES;
+    for (size_t index = 0; index < TEST_CALIBRATION_SUBCARRIERS; index++) {
+        frame.csi[index * 2] = 0;
+        frame.csi[index * 2 + 1] = amplitude;
+    }
+    return frame;
+}
+
+static void sensing_pipeline_set_first_phase(sensing_csi_frame_t *frame,
+                                             int8_t imaginary,
+                                             int8_t real)
+{
+    const size_t offset = 4 * 2;
+
+    frame->csi[offset] = imaginary;
+    frame->csi[offset + 1] = real;
+}
+
+static void assert_feature_scores_are_bounded(const sensing_feature_t *feature)
+{
+    TEST_ASSERT_TRUE(isfinite(feature->quality_score));
+    TEST_ASSERT_TRUE(isfinite(feature->motion_score));
+    TEST_ASSERT_TRUE(isfinite(feature->presence_score));
+    TEST_ASSERT_TRUE(isfinite(feature->impact_score));
+    TEST_ASSERT_TRUE(feature->quality_score >= 0.0f && feature->quality_score <= 1.0f);
+    TEST_ASSERT_TRUE(feature->motion_score >= 0.0f && feature->motion_score <= 1.0f);
+    TEST_ASSERT_TRUE(feature->presence_score >= 0.0f && feature->presence_score <= 1.0f);
+    TEST_ASSERT_TRUE(feature->impact_score >= 0.0f && feature->impact_score <= 1.0f);
+}
+
+static void assert_memory_is_zero(const void *memory, size_t length)
+{
+    const uint8_t *bytes = memory;
+
+    for (size_t index = 0; index < length; index++) {
+        TEST_ASSERT_EQUAL_INT(0, bytes[index]);
     }
 }
 
@@ -176,6 +235,193 @@ static void test_calibrator_rejects_too_few_candidates(void)
     assert_calibration_is_zero(&calibration);
 }
 
+static void test_pipeline_rejects_invalid_calibration_and_stays_small(void)
+{
+    sensing_pipeline_t pipeline;
+    sensing_calibration_t calibration = sensing_pipeline_calibration();
+
+    TEST_ASSERT_TRUE(sizeof(pipeline) < 2048);
+
+    memset(&pipeline, 0xa5, sizeof(pipeline));
+    TEST_ASSERT_FALSE(sensing_pipeline_init(&pipeline, NULL));
+    assert_memory_is_zero(&pipeline, sizeof(pipeline));
+
+    memset(&pipeline, 0xa5, sizeof(pipeline));
+    calibration.count = 0;
+    TEST_ASSERT_FALSE(sensing_pipeline_init(&pipeline, &calibration));
+    assert_memory_is_zero(&pipeline, sizeof(pipeline));
+
+    calibration = sensing_pipeline_calibration();
+    calibration.indices[1] = calibration.indices[0] + 1;
+    TEST_ASSERT_FALSE(sensing_pipeline_init(&pipeline, &calibration));
+    assert_memory_is_zero(&pipeline, sizeof(pipeline));
+
+    calibration = sensing_pipeline_calibration();
+    calibration.baseline_stddev[3] = 0.0f;
+    TEST_ASSERT_FALSE(sensing_pipeline_init(&pipeline, &calibration));
+    assert_memory_is_zero(&pipeline, sizeof(pipeline));
+
+    calibration = sensing_pipeline_calibration();
+    calibration.baseline_mean[3] = NAN;
+    TEST_ASSERT_FALSE(sensing_pipeline_init(&pipeline, &calibration));
+    assert_memory_is_zero(&pipeline, sizeof(pipeline));
+}
+
+static void test_pipeline_quiet_frames_have_low_activity_and_high_quality(void)
+{
+    sensing_pipeline_t pipeline;
+    sensing_calibration_t calibration = sensing_pipeline_calibration();
+    sensing_feature_t feature;
+
+    TEST_ASSERT_TRUE(sensing_pipeline_init(&pipeline, &calibration));
+    for (uint32_t sequence = 1; sequence <= TEST_PIPELINE_FRAMES; sequence++) {
+        sensing_csi_frame_t frame = sensing_pipeline_frame(sequence, 50);
+        TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &frame));
+    }
+
+    TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&pipeline, &feature));
+    TEST_ASSERT_TRUE(feature.motion_score < 0.2f);
+    TEST_ASSERT_TRUE(feature.impact_score < 0.2f);
+    TEST_ASSERT_TRUE(feature.quality_score > 0.99f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, feature.loss_rate);
+    TEST_ASSERT_FLOAT_WITHIN(0.0f, 0.0f, feature.packet_rate);
+    TEST_ASSERT_EQUAL_INT(0, feature.health_flags);
+    TEST_ASSERT_EQUAL_INT(TEST_PIPELINE_FRAMES, feature.sequence);
+    TEST_ASSERT_EQUAL_INT(TEST_PIPELINE_FRAMES * 10, feature.timestamp_ms);
+    assert_feature_scores_are_bounded(&feature);
+}
+
+static void test_pipeline_copies_calibration_and_tracks_rssi_delta(void)
+{
+    sensing_pipeline_t pipeline;
+    sensing_calibration_t calibration = sensing_pipeline_calibration();
+    sensing_feature_t feature;
+    sensing_csi_frame_t first = sensing_pipeline_frame(1, 50);
+    sensing_csi_frame_t second = sensing_pipeline_frame(2, 50);
+
+    TEST_ASSERT_TRUE(sensing_pipeline_init(&pipeline, &calibration));
+    memset(&calibration, 0, sizeof(calibration));
+
+    TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &first));
+    second.rssi = -40;
+    TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &second));
+    TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&pipeline, &feature));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, feature.baseline_distance);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 10.0f, feature.rssi_delta);
+}
+
+static void test_pipeline_alternating_frames_raise_motion_and_presence(void)
+{
+    sensing_pipeline_t pipeline;
+    sensing_calibration_t calibration = sensing_pipeline_calibration();
+    sensing_feature_t feature;
+
+    TEST_ASSERT_TRUE(sensing_pipeline_init(&pipeline, &calibration));
+    for (uint32_t sequence = 1; sequence <= TEST_PIPELINE_FRAMES; sequence++) {
+        const int8_t amplitude = sequence % 2 == 0 ? 50 : 70;
+        sensing_csi_frame_t frame = sensing_pipeline_frame(sequence, amplitude);
+        TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &frame));
+    }
+
+    TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&pipeline, &feature));
+    TEST_ASSERT_TRUE(feature.motion_score > 0.6f);
+    TEST_ASSERT_TRUE(feature.presence_score > 0.6f);
+    assert_feature_scores_are_bounded(&feature);
+}
+
+static void test_pipeline_single_large_change_raises_impact(void)
+{
+    sensing_pipeline_t pipeline;
+    sensing_calibration_t calibration = sensing_pipeline_calibration();
+    sensing_feature_t feature;
+
+    TEST_ASSERT_TRUE(sensing_pipeline_init(&pipeline, &calibration));
+    for (uint32_t sequence = 1; sequence <= 10; sequence++) {
+        sensing_csi_frame_t frame = sensing_pipeline_frame(sequence, 50);
+        TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &frame));
+    }
+
+    sensing_csi_frame_t impact = sensing_pipeline_frame(11, 100);
+    TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &impact));
+    TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&pipeline, &feature));
+    TEST_ASSERT_TRUE(feature.impact_score > 0.8f);
+    assert_feature_scores_are_bounded(&feature);
+}
+
+static void test_pipeline_invalid_push_only_lowers_quality(void)
+{
+    sensing_pipeline_t pipeline;
+    sensing_calibration_t calibration = sensing_pipeline_calibration();
+    sensing_feature_t before;
+    sensing_feature_t after;
+
+    TEST_ASSERT_TRUE(sensing_pipeline_init(&pipeline, &calibration));
+    for (uint32_t sequence = 1; sequence <= 20; sequence++) {
+        sensing_csi_frame_t frame = sensing_pipeline_frame(sequence, sequence % 2 == 0 ? 50 : 70);
+        TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &frame));
+    }
+    TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&pipeline, &before));
+
+    sensing_csi_frame_t invalid = sensing_pipeline_frame(21, 100);
+    invalid.first_word_invalid = true;
+    TEST_ASSERT_FALSE(sensing_pipeline_push(&pipeline, &invalid));
+    TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&pipeline, &after));
+
+    TEST_ASSERT_TRUE(after.quality_score < before.quality_score);
+    TEST_ASSERT_TRUE(after.loss_rate > before.loss_rate);
+    TEST_ASSERT_FLOAT_WITHIN(0.0f, before.motion_score, after.motion_score);
+    TEST_ASSERT_FLOAT_WITHIN(0.0f, before.impact_score, after.impact_score);
+    TEST_ASSERT_FLOAT_WITHIN(0.0f, before.baseline_distance, after.baseline_distance);
+    TEST_ASSERT_FLOAT_WITHIN(0.0f,
+                             before.phase_acceleration_peak,
+                             after.phase_acceleration_peak);
+    TEST_ASSERT_EQUAL_INT(before.sequence, after.sequence);
+    TEST_ASSERT_EQUAL_INT(before.timestamp_ms, after.timestamp_ms);
+    assert_feature_scores_are_bounded(&after);
+}
+
+static void test_pipeline_phase_unwrap_avoids_boundary_spike(void)
+{
+    sensing_pipeline_t crossing_pipeline;
+    sensing_pipeline_t jump_pipeline;
+    sensing_calibration_t calibration = sensing_pipeline_calibration();
+    sensing_feature_t crossing;
+    sensing_feature_t jump;
+    const int8_t crossing_imaginary[] = {7, 3, -3, -7};
+
+    TEST_ASSERT_TRUE(sensing_pipeline_init(&crossing_pipeline, &calibration));
+    for (uint32_t index = 0; index < 4; index++) {
+        sensing_csi_frame_t frame = sensing_pipeline_frame(index + 1, 50);
+        sensing_pipeline_set_first_phase(&frame, crossing_imaginary[index], -50);
+        TEST_ASSERT_TRUE(sensing_pipeline_push(&crossing_pipeline, &frame));
+    }
+    TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&crossing_pipeline, &crossing));
+    TEST_ASSERT_TRUE(crossing.phase_acceleration_peak < 0.3f);
+
+    TEST_ASSERT_TRUE(sensing_pipeline_init(&jump_pipeline, &calibration));
+    for (uint32_t index = 0; index < 3; index++) {
+        sensing_csi_frame_t frame = sensing_pipeline_frame(index + 1, 50);
+        sensing_pipeline_set_first_phase(&frame, index < 2 ? 0 : 50, index < 2 ? 50 : 0);
+        TEST_ASSERT_TRUE(sensing_pipeline_push(&jump_pipeline, &frame));
+    }
+    TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&jump_pipeline, &jump));
+    TEST_ASSERT_TRUE(jump.phase_acceleration_peak > crossing.phase_acceleration_peak + 0.8f);
+}
+
+static void test_pipeline_rejects_frame_missing_selected_subcarriers(void)
+{
+    sensing_pipeline_t pipeline;
+    sensing_calibration_t calibration = sensing_pipeline_calibration();
+    sensing_csi_frame_t short_frame = sensing_test_frame();
+    sensing_feature_t feature;
+
+    TEST_ASSERT_TRUE(sensing_pipeline_init(&pipeline, &calibration));
+    TEST_ASSERT_FALSE(sensing_pipeline_push(&pipeline, &short_frame));
+    TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&pipeline, &feature));
+    TEST_ASSERT_FLOAT_WITHIN(0.0f, 0.0f, feature.quality_score);
+    TEST_ASSERT_FLOAT_WITHIN(0.0f, 1.0f, feature.loss_rate);
+}
+
 int main(void)
 {
     sensing_csi_frame_t frame = sensing_test_frame();
@@ -225,6 +471,14 @@ int main(void)
     test_calibrator_selects_stable_subcarriers();
     test_calibrator_rejects_too_few_frames();
     test_calibrator_rejects_too_few_candidates();
+    test_pipeline_rejects_invalid_calibration_and_stays_small();
+    test_pipeline_quiet_frames_have_low_activity_and_high_quality();
+    test_pipeline_copies_calibration_and_tracks_rssi_delta();
+    test_pipeline_alternating_frames_raise_motion_and_presence();
+    test_pipeline_single_large_change_raises_impact();
+    test_pipeline_invalid_push_only_lowers_quality();
+    test_pipeline_phase_unwrap_avoids_boundary_spike();
+    test_pipeline_rejects_frame_missing_selected_subcarriers();
 
     return test_finish();
 }

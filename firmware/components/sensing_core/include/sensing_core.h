@@ -10,6 +10,8 @@
 #define SENSING_HAMPEL_MAX_WINDOW 31
 #define SENSING_SELECTED_SUBCARRIERS 12
 #define SENSING_MIN_CALIBRATION_FRAMES 100
+#define SENSING_FAST_WINDOW 30
+#define SENSING_MEDIUM_WINDOW 100
 
 typedef struct {
     uint32_t sequence;
@@ -40,6 +42,45 @@ typedef struct {
     float baseline_stddev[SENSING_SELECTED_SUBCARRIERS];
 } sensing_calibration_t;
 
+typedef struct {
+    uint32_t sequence;
+    uint32_t timestamp_ms;
+    float quality_score;
+    float packet_rate;
+    float loss_rate;
+    float rssi_delta;
+    float motion_score;
+    float presence_score;
+    float impact_score;
+    float baseline_distance;
+    float phase_acceleration_peak;
+    uint16_t health_flags;
+} sensing_feature_t;
+
+typedef struct {
+    sensing_calibration_t calibration;
+    sensing_feature_t feature;
+    float fast_distance[SENSING_FAST_WINDOW];
+    float fast_phase_acceleration[SENSING_FAST_WINDOW];
+    float medium_distance[SENSING_MEDIUM_WINDOW];
+    uint64_t total_pushes;
+    uint64_t valid_pushes;
+    size_t fast_count;
+    size_t fast_next;
+    size_t medium_count;
+    size_t medium_next;
+    float previous_raw_distance;
+    float previous_phase;
+    float unwrapped_phase;
+    float previous_phase_velocity;
+    int8_t first_rssi;
+    bool initialized;
+    bool has_raw_distance;
+    bool has_phase;
+    bool has_phase_velocity;
+    bool has_first_rssi;
+} sensing_pipeline_t;
+
 int sensing_core_api_version(void);
 bool sensing_frame_is_valid(const sensing_csi_frame_t *frame);
 float sensing_iq_amplitude(int8_t imaginary, int8_t real);
@@ -51,5 +92,9 @@ void sensing_calibrator_init(sensing_calibrator_t *calibrator);
 bool sensing_calibrator_push(sensing_calibrator_t *calibrator, const sensing_csi_frame_t *frame);
 bool sensing_calibrator_finalize(const sensing_calibrator_t *calibrator,
                                  sensing_calibration_t *calibration);
+bool sensing_pipeline_init(sensing_pipeline_t *pipeline,
+                           const sensing_calibration_t *calibration);
+bool sensing_pipeline_push(sensing_pipeline_t *pipeline, const sensing_csi_frame_t *frame);
+bool sensing_pipeline_get_feature(const sensing_pipeline_t *pipeline, sensing_feature_t *feature);
 
 #endif
