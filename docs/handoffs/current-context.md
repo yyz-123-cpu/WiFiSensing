@@ -10,7 +10,7 @@
 
 - 分支：`codex/phase-1-single-link-csi`
 - 已确认设计：`docs/superpowers/specs/2026-06-06-wifi-sensing-safety-system-design.md`
-- 当前任务：Task 5 审查收尾，随后进入 Task 6
+- 当前任务：Task 6 已完成并验证，进入 Task 7 非阻塞 CSI 队列与 ESP-IDF 适配器
 - 目前没有连接到电脑的串口设备
 - ESP-IDF 可用版本：`E:\software\Espressif\frameworks\esp-idf-v5.5.1`
 - Python 环境：`E:\software\Espressif\python_env\idf5.5_py3.11_env`
@@ -25,6 +25,9 @@
 - `1a4b0ef`：Task 3 Welford 在线统计与 Hampel 过滤；host CTest 与 ESP-IDF v5.5.1 完整构建通过，等待下一任务代理独立审查。
 - `c84f0d8`：Task 4 空场校准与稳定子载波选择；真实 RED/GREEN、host CTest 和 ESP-IDF v5.5.1 增量构建通过，等待下一任务代理独立审查。
 - `f6fdff8`：Task 5 单链路特征流水线；真实 RED/GREEN、严格警告编译、host CTest 和 ESP-IDF v5.5.1 增量构建通过，等待下一任务代理独立审查。Pipeline 结构体 872 字节、无堆分配。
+- `c914989`：Task 5 审查修复，拒绝越界校准索引。
+- `e3b0115`：Task 5 审查修复，快速窗口保留冲击峰值并计算每帧空间变异系数；最终 Task 5 规格与质量双审查通过。
+- `dde5f94`：Task 6 版本化 30 字节特征包、定点量化和 CRC-16/CCITT-FALSE；host CTest 普通/严格构建 2/2 通过，ESP-IDF 强制重新配置后真实编译协议组件。
 
 ## 执行规则
 
@@ -37,4 +40,4 @@
 
 ## 下一步
 
-派发 Task 6 代理：先独立审查 Task 5，通过后实现版本化特征包、定点量化和 CRC。
+派发 Task 7 代理：先独立审查 Task 6，通过后实现固定容量非阻塞 CSI 队列和 ESP-IDF CSI 回调适配器。
