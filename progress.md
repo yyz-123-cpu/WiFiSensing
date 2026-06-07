@@ -41,3 +41,5 @@
 - Task 2 独立审查发现范围内奇数长度和 `int8_t` 极值幅值测试缺口；通过隔离 worktree 做变异测试并修复，提交 `0e4d42c`，最终规格与质量审查通过。
 - Task 3 完成并提交 `1a4b0ef`：实现 Welford 样本方差和固定窗口 Hampel 中心过滤；主机测试通过。原实现代理中断，无法确认真实 RED 记录，已如实标记。
 - 建立真实纯 ASCII detached worktree `C:\codex-wifi-idf-build`，解决 ESP-IDF 中文路径问题；Task 3 在 ESP-IDF v5.5.1 下完整构建成功，固件约 `0x32ed0` 字节。
+- Task 3 经 Task 4 独立代理确认规格与质量通过。
+- Task 4 完成并提交 `c84f0d8`：实现空场校准、稳定子载波 CV 排名、间距约束、基线输出和失败清零；真实 RED/GREEN，host CTest 与 ESP-IDF v5.5.1 增量构建通过。

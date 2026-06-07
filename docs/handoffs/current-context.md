@@ -10,19 +10,20 @@
 
 - 分支：`codex/phase-1-single-link-csi`
 - 已确认设计：`docs/superpowers/specs/2026-06-06-wifi-sensing-safety-system-design.md`
-- 当前任务：Task 3 审查收尾，随后进入 Task 4
+- 当前任务：Task 4 审查收尾，随后进入 Task 5
 - 目前没有连接到电脑的串口设备
 - ESP-IDF 可用版本：`E:\software\Espressif\frameworks\esp-idf-v5.5.1`
 - Python 环境：`E:\software\Espressif\python_env\idf5.5_py3.11_env`
 - 主机 C 编译器：`D:\vscode\mingw64\bin\gcc.exe`
 - ESP-IDF 在中文工作区路径下会把 `D:\WiFi感知` 错转码为 `D:\WiFi鎰熺煡`；IDF 构建必须通过指向同一仓库的临时 ASCII 路径映射执行。
-- 固件构建统一使用真实纯 ASCII detached worktree：`C:\codex-wifi-idf-build`。构建前将它 checkout 到待验证提交，并显式加入 Ninja、CMake、Xtensa 工具路径。
+- 固件构建统一使用真实纯 ASCII detached worktree：`C:\codex-wifi-idf-build`。构建前将它 checkout 到待验证提交，并显式加入 Ninja、CMake、Xtensa 工具路径及 `ESP_ROM_ELF_DIR=E:\software\Espressif\tools\esp-rom-elfs\20241011`。
 
 ## 已完成提交
 
 - `c2187ef`：Task 1 工程脚手架、主机 CTest、ESP-IDF 首次构建；双审查通过。
 - `152c753` + `0e4d42c`：Task 2 CSI 帧类型、质量门控、I/Q 幅值转换和边界测试；独立审查发现的奇数长度与极值幅值测试缺口已修复，规格与质量审查通过。
 - `1a4b0ef`：Task 3 Welford 在线统计与 Hampel 过滤；host CTest 与 ESP-IDF v5.5.1 完整构建通过，等待下一任务代理独立审查。
+- `c84f0d8`：Task 4 空场校准与稳定子载波选择；真实 RED/GREEN、host CTest 和 ESP-IDF v5.5.1 增量构建通过，等待下一任务代理独立审查。
 
 ## 执行规则
 
@@ -35,4 +36,4 @@
 
 ## 下一步
 
-派发 Task 4 代理：先独立审查 Task 3，通过后实现空场校准与稳定子载波选择。
+派发 Task 5 代理：先独立审查 Task 4，通过后实现有界内存的单链路特征流水线。
