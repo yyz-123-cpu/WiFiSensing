@@ -16,3 +16,17 @@ target_include_directories(test_sensing_core PRIVATE
 target_link_libraries(test_sensing_core PRIVATE m)
 
 add_test(NAME sensing_core_smoke COMMAND test_sensing_core)
+
+add_executable(test_feature_protocol
+    test_feature_protocol.c
+    ../../firmware/components/feature_protocol/feature_protocol.c
+)
+
+target_include_directories(test_feature_protocol PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/feature_protocol/include"
+    "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/sensing_core/include"
+)
+
+target_link_libraries(test_feature_protocol PRIVATE m)
+
+add_test(NAME feature_protocol COMMAND test_feature_protocol)
