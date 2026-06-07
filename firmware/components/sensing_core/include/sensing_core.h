@@ -8,6 +8,8 @@
 #define SENSING_MAX_CSI_BYTES 384
 #define SENSING_MAX_SUBCARRIERS (SENSING_MAX_CSI_BYTES / 2)
 #define SENSING_HAMPEL_MAX_WINDOW 31
+#define SENSING_SELECTED_SUBCARRIERS 12
+#define SENSING_MIN_CALIBRATION_FRAMES 100
 
 typedef struct {
     uint32_t sequence;
@@ -26,6 +28,18 @@ typedef struct {
     float m2;
 } sensing_online_stats_t;
 
+typedef struct {
+    uint32_t valid_frames;
+    sensing_online_stats_t amplitude[SENSING_MAX_SUBCARRIERS];
+} sensing_calibrator_t;
+
+typedef struct {
+    uint8_t count;
+    uint8_t indices[SENSING_SELECTED_SUBCARRIERS];
+    float baseline_mean[SENSING_SELECTED_SUBCARRIERS];
+    float baseline_stddev[SENSING_SELECTED_SUBCARRIERS];
+} sensing_calibration_t;
+
 int sensing_core_api_version(void);
 bool sensing_frame_is_valid(const sensing_csi_frame_t *frame);
 float sensing_iq_amplitude(int8_t imaginary, int8_t real);
@@ -33,5 +47,9 @@ void sensing_stats_push(sensing_online_stats_t *stats, float value);
 float sensing_stats_mean(const sensing_online_stats_t *stats);
 float sensing_stats_variance(const sensing_online_stats_t *stats);
 float sensing_hampel_center(const float *values, size_t length, float threshold);
+void sensing_calibrator_init(sensing_calibrator_t *calibrator);
+bool sensing_calibrator_push(sensing_calibrator_t *calibrator, const sensing_csi_frame_t *frame);
+bool sensing_calibrator_finalize(const sensing_calibrator_t *calibrator,
+                                 sensing_calibration_t *calibration);
 
 #endif
