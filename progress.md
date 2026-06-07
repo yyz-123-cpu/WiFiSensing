@@ -48,3 +48,5 @@
 - Task 5 独立审查发现校准索引越界、冲击峰值未在快速窗口保留、空间变异系数缺失；分别通过 TDD 修复并提交 `c914989` 与 `e3b0115`。最终 Task 5 规格与质量双审查通过，host CTest、严格警告构建和 ESP-IDF v5.5.1 构建通过。
 - Task 6 完成并提交 `dde5f94`：实现 30 字节小端版本化特征包、Q15/Q8.8 饱和量化、CRC-16/CCITT-FALSE、错误门禁和非有限浮点防护；Task 5 双审查通过，host CTest 普通与严格构建均 2/2 通过。
 - Task 6 经 ESP-IDF 强制重新配置验证，`feature_protocol.c` 已真实编译为组件库；固件仍为 `0x32ed0` 字节，应用分区剩余 80%。
+- Task 7 完成并提交 `6973a06`：实现固定容量 4 的 lock-free SPSC CSI 队列、drop-oldest 溢出语义和 ESP-IDF v5.5.1 CSI 回调适配器。接管审查通过 RED 测试发现并修复 consumer 在 producer 并发覆盖最旧槽时永久自旋的问题；host CTest 普通/严格构建均 3/3 通过。
+- Task 7 经 ESP-IDF 强制重新配置验证，`csi_frame_queue.c` 与 `csi_receiver_idf.c` 已真实编译；固件仍为 `0x32ed0` 字节，应用分区剩余 80%。

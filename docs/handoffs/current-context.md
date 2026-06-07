@@ -10,7 +10,7 @@
 
 - 分支：`codex/phase-1-single-link-csi`
 - 已确认设计：`docs/superpowers/specs/2026-06-06-wifi-sensing-safety-system-design.md`
-- 当前任务：Task 6 已完成并验证，进入 Task 7 非阻塞 CSI 队列与 ESP-IDF 适配器
+- 当前任务：Task 7 已完成并验证，进入 Task 8 协调端/接收端双角色运行时
 - 目前没有连接到电脑的串口设备
 - ESP-IDF 可用版本：`E:\software\Espressif\frameworks\esp-idf-v5.5.1`
 - Python 环境：`E:\software\Espressif\python_env\idf5.5_py3.11_env`
@@ -28,6 +28,7 @@
 - `c914989`：Task 5 审查修复，拒绝越界校准索引。
 - `e3b0115`：Task 5 审查修复，快速窗口保留冲击峰值并计算每帧空间变异系数；最终 Task 5 规格与质量双审查通过。
 - `dde5f94`：Task 6 版本化 30 字节特征包、定点量化和 CRC-16/CCITT-FALSE；host CTest 普通/严格构建 2/2 通过，ESP-IDF 强制重新配置后真实编译协议组件。
+- `6973a06`：Task 7 固定容量 lock-free SPSC CSI 队列与 ESP-IDF CSI 回调适配器；修复并发覆盖导致 consumer 永久自旋的问题，host CTest 普通/严格构建 3/3 通过，ESP-IDF 强制重新配置后真实编译组件。
 
 ## 执行规则
 
@@ -40,4 +41,4 @@
 
 ## 下一步
 
-派发 Task 7 代理：先独立审查 Task 6，通过后实现固定容量非阻塞 CSI 队列和 ESP-IDF CSI 回调适配器。
+派发 Task 8 代理：先独立审查 Task 7，通过后实现协调端主动发包与接收端校准/特征上报运行时，并分别构建两种角色。
