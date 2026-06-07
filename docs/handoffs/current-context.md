@@ -10,7 +10,7 @@
 
 - 分支：`codex/phase-1-single-link-csi`
 - 已确认设计：`docs/superpowers/specs/2026-06-06-wifi-sensing-safety-system-design.md`
-- 当前任务：Task 4 审查收尾，随后进入 Task 5
+- 当前任务：Task 5 审查收尾，随后进入 Task 6
 - 目前没有连接到电脑的串口设备
 - ESP-IDF 可用版本：`E:\software\Espressif\frameworks\esp-idf-v5.5.1`
 - Python 环境：`E:\software\Espressif\python_env\idf5.5_py3.11_env`
@@ -24,6 +24,7 @@
 - `152c753` + `0e4d42c`：Task 2 CSI 帧类型、质量门控、I/Q 幅值转换和边界测试；独立审查发现的奇数长度与极值幅值测试缺口已修复，规格与质量审查通过。
 - `1a4b0ef`：Task 3 Welford 在线统计与 Hampel 过滤；host CTest 与 ESP-IDF v5.5.1 完整构建通过，等待下一任务代理独立审查。
 - `c84f0d8`：Task 4 空场校准与稳定子载波选择；真实 RED/GREEN、host CTest 和 ESP-IDF v5.5.1 增量构建通过，等待下一任务代理独立审查。
+- `f6fdff8`：Task 5 单链路特征流水线；真实 RED/GREEN、严格警告编译、host CTest 和 ESP-IDF v5.5.1 增量构建通过，等待下一任务代理独立审查。Pipeline 结构体 872 字节、无堆分配。
 
 ## 执行规则
 
@@ -36,4 +37,4 @@
 
 ## 下一步
 
-派发 Task 5 代理：先独立审查 Task 4，通过后实现有界内存的单链路特征流水线。
+派发 Task 6 代理：先独立审查 Task 5，通过后实现版本化特征包、定点量化和 CRC。

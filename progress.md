@@ -43,3 +43,5 @@
 - 建立真实纯 ASCII detached worktree `C:\codex-wifi-idf-build`，解决 ESP-IDF 中文路径问题；Task 3 在 ESP-IDF v5.5.1 下完整构建成功，固件约 `0x32ed0` 字节。
 - Task 3 经 Task 4 独立代理确认规格与质量通过。
 - Task 4 完成并提交 `c84f0d8`：实现空场校准、稳定子载波 CV 排名、间距约束、基线输出和失败清零；真实 RED/GREEN，host CTest 与 ESP-IDF v5.5.1 增量构建通过。
+- Task 4 经 Task 5 独立代理确认规格与质量通过。
+- Task 5 完成并提交 `f6fdff8`：实现有界内存单链路流水线，输出质量、运动、存在、冲击、基线距离和相位加速度特征；真实 RED/GREEN、严格警告编译、host CTest 与 ESP-IDF v5.5.1 增量构建通过。
