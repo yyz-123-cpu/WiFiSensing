@@ -267,6 +267,19 @@ static void test_pipeline_rejects_invalid_calibration_and_stays_small(void)
     assert_memory_is_zero(&pipeline, sizeof(pipeline));
 }
 
+static void test_pipeline_rejects_out_of_range_calibration_index(void)
+{
+    sensing_pipeline_t pipeline;
+    sensing_calibration_t calibration = sensing_pipeline_calibration();
+    sensing_feature_t feature;
+
+    calibration.indices[SENSING_SELECTED_SUBCARRIERS - 1] = SENSING_MAX_SUBCARRIERS;
+    memset(&pipeline, 0xa5, sizeof(pipeline));
+    TEST_ASSERT_FALSE(sensing_pipeline_init(&pipeline, &calibration));
+    assert_memory_is_zero(&pipeline, sizeof(pipeline));
+    TEST_ASSERT_FALSE(sensing_pipeline_get_feature(&pipeline, &feature));
+}
+
 static void test_pipeline_quiet_frames_have_low_activity_and_high_quality(void)
 {
     sensing_pipeline_t pipeline;
@@ -472,6 +485,7 @@ int main(void)
     test_calibrator_rejects_too_few_frames();
     test_calibrator_rejects_too_few_candidates();
     test_pipeline_rejects_invalid_calibration_and_stays_small();
+    test_pipeline_rejects_out_of_range_calibration_index();
     test_pipeline_quiet_frames_have_low_activity_and_high_quality();
     test_pipeline_copies_calibration_and_tracks_rssi_delta();
     test_pipeline_alternating_frames_raise_motion_and_presence();

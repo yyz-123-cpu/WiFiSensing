@@ -251,7 +251,8 @@ static bool sensing_pipeline_calibration_is_valid(const sensing_calibration_t *c
     }
 
     for (size_t index = 0; index < calibration->count; index++) {
-        if (!isfinite(calibration->baseline_mean[index]) ||
+        if (calibration->indices[index] >= SENSING_MAX_SUBCARRIERS ||
+            !isfinite(calibration->baseline_mean[index]) ||
             !isfinite(calibration->baseline_stddev[index]) ||
             !(calibration->baseline_stddev[index] > 0.0f)) {
             return false;
