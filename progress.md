@@ -38,3 +38,6 @@
 - Task 1 完成：建立 ESP-IDF/ESP32-S3 固件和主机 CTest 脚手架；真实经历 RED/GREEN，IDF v5.5.1 构建成功；规格审查与代码质量审查通过。提交 `c2187ef`。
 - Task 2 实现完成并提交 `152c753`：新增 CSI 帧类型、输入质量门控、I/Q 幅值转换及完整边界测试；host CTest 与 ESP-IDF 增量构建通过。
 - 纯只读审查代理多次出现调度空转；后续由下一任务的独立实现代理先完成上一任务的规格与质量审查，审查通过后才允许继续实现。
+- Task 2 独立审查发现范围内奇数长度和 `int8_t` 极值幅值测试缺口；通过隔离 worktree 做变异测试并修复，提交 `0e4d42c`，最终规格与质量审查通过。
+- Task 3 完成并提交 `1a4b0ef`：实现 Welford 样本方差和固定窗口 Hampel 中心过滤；主机测试通过。原实现代理中断，无法确认真实 RED 记录，已如实标记。
+- 建立真实纯 ASCII detached worktree `C:\codex-wifi-idf-build`，解决 ESP-IDF 中文路径问题；Task 3 在 ESP-IDF v5.5.1 下完整构建成功，固件约 `0x32ed0` 字节。
