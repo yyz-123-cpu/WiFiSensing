@@ -63,6 +63,7 @@ typedef struct {
     float fast_distance[SENSING_FAST_WINDOW];
     float fast_phase_acceleration[SENSING_FAST_WINDOW];
     float medium_distance[SENSING_MEDIUM_WINDOW];
+    float latest_spatial_cv;
     uint64_t total_pushes;
     uint64_t valid_pushes;
     size_t fast_count;
