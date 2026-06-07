@@ -1,6 +1,8 @@
 #include "sensing_core.h"
 #include "test_common.h"
 
+#include <stdint.h>
+
 static sensing_csi_frame_t sensing_test_frame(void)
 {
     sensing_csi_frame_t frame = {0};
@@ -35,8 +37,14 @@ int main(void)
     TEST_ASSERT_TRUE(sensing_frame_is_valid(&frame));
     frame.csi_len = 23;
     TEST_ASSERT_FALSE(sensing_frame_is_valid(&frame));
+    frame.csi_len = 25;
+    TEST_ASSERT_FALSE(sensing_frame_is_valid(&frame));
     frame.csi_len = 385;
     TEST_ASSERT_FALSE(sensing_frame_is_valid(&frame));
+
+    TEST_ASSERT_FLOAT_WITHIN(0.001f,
+                             sqrtf(32768.0f),
+                             sensing_iq_amplitude(INT8_MIN, INT8_MIN));
 
     frame = sensing_test_frame();
     frame.rssi = -95;
