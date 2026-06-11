@@ -3,12 +3,73 @@ menu "WiFi sensing"
     choice SENSING_ROLE
         prompt "Build role"
         default SENSING_ROLE_COORDINATOR
+        help
+            Select the single-link role compiled into this firmware image.
 
         config SENSING_ROLE_COORDINATOR
             bool "Coordinator"
+            help
+                Transmit fixed-rate ESP-NOW sensing probes.
 
         config SENSING_ROLE_RECEIVER
             bool "Receiver"
+            help
+                Capture coordinator CSI and report compact sensing features.
     endchoice
+
+    config SENSING_WIFI_CHANNEL
+        int "Fixed Wi-Fi channel"
+        range 1 11
+        default 6
+        help
+            Primary 2.4 GHz channel shared by the coordinator and receiver.
+            Channels 1-11 work with ESP-IDF's default world regulatory domain.
+
+    config SENSING_NODE_ID
+        int "Receiver node ID"
+        range 1 255
+        default 1
+        help
+            Node identifier encoded in receiver feature reports.
+
+    config SENSING_COORDINATOR_MAC
+        string "Coordinator station MAC"
+        default "02:00:00:00:00:01"
+        help
+            Unicast MAC in XX:XX:XX:XX:XX:XX form. The coordinator uses it
+            as its station MAC and the receiver uses it for CSI filtering and
+            ESP-NOW feature reports.
+
+    config SENSING_TARGET_PPS
+        int "Target sensing packets per second"
+        range 1 100
+        default 100
+        help
+            Coordinator sensing-probe target rate. The runtime converts this
+            nonzero value to a period of at least one FreeRTOS tick.
+
+    config SENSING_FEATURE_REPORT_HZ
+        int "Feature reports per second"
+        range 1 100
+        default 10
+        help
+            Receiver feature encoding, transmission, and FEATURE output rate.
+            The runtime converts this nonzero value to a period of at least one
+            FreeRTOS tick.
+
+    config SENSING_CALIBRATION_SECONDS
+        int "Empty-room calibration duration in seconds"
+        range 1 60
+        default 30
+        help
+            Minimum continuous empty-room interval before accepting a baseline.
+
+    config SENSING_MIN_CALIBRATION_PPS
+        int "Minimum calibration CSI packets per second"
+        range 1 100
+        default 80
+        help
+            Reject and restart calibration when the average valid CSI rate is
+            below this threshold or the CSI queue overflows.
 
 endmenu
