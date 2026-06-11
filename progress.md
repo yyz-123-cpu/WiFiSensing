@@ -50,3 +50,15 @@
 - Task 6 经 ESP-IDF 强制重新配置验证，`feature_protocol.c` 已真实编译为组件库；固件仍为 `0x32ed0` 字节，应用分区剩余 80%。
 - Task 7 完成并提交 `6973a06`：实现固定容量 4 的 lock-free SPSC CSI 队列、drop-oldest 溢出语义和 ESP-IDF v5.5.1 CSI 回调适配器。接管审查通过 RED 测试发现并修复 consumer 在 producer 并发覆盖最旧槽时永久自旋的问题；host CTest 普通/严格构建均 3/3 通过。
 - Task 7 经 ESP-IDF 强制重新配置验证，`csi_frame_queue.c` 与 `csi_receiver_idf.c` 已真实编译；固件仍为 `0x32ed0` 字节，应用分区剩余 80%。
+
+## 2026-06-12
+
+- Task 8 完成并提交 `130a05a`：实现单链路 ESP-NOW coordinator/receiver 双角色运行时、CSI 接收、30 秒校准门禁、健康与特征输出。
+- Task 8 独立审查与控制端复核通过；修复了 CSI 前置混杂模式、HT20/MCS0 固定速率、角色配置隔离、实际 PPS/loss、无帧校准重试及有界队列 drain 等问题。
+- Task 9 完成并提交 `7aac5a8`：新增 921600 baud 串口采集工具、结构化 JSONL、原始字节证据、每秒计数、严格记录解析、排他输出路径和完整双板 bring-up 清单。
+- Task 9 独立审查发现并修复预期复位锚点、最终协调器断电的串口中断闭环，以及 pyserial 默认 DTR/RTS 可能触发自动复位的问题；最终复审无 blocking/important 问题。
+- Python 串口工具测试 20/20 通过；主机 CTest 普通与严格警告构建均 3/3 通过。
+- ESP-IDF v5.5.1 角色隔离完整构建通过：coordinator `0xbba50`，receiver `0xbdd90`；生成配置分别仅含 `CONFIG_SENSING_ROLE_COORDINATOR` 与 `CONFIG_SENSING_ROLE_RECEIVER`。
+- 构建镜像 SHA-256：coordinator `E4B863C4CBE320EC5D799F60223E734675AB47428E94C4AB50D290661342D9FE`；receiver `A71DB322E1286F5642DD5446B831B67F51C05E3AEDA46EE6F2A1EC7644752AF6`。
+- ASCII detached worktree `C:\codex-wifi-idf-build` 已对齐 `7aac5a8` 且保持干净。
+- 当前电脑没有检测到串口设备；下一步为 Task 10 双板刷写、校准、五分钟链路验收和桌面场景采集。
