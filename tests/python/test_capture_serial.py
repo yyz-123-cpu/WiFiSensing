@@ -1,0 +1,359 @@
+import io
+import json
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+import tools.capture_serial as capture_serial
+from tools.capture_serial import (
+    BAUD_RATE,
+    capture,
+    format_summary,
+    main,
+    open_serial_port,
+    parse_line,
+    validate_output_paths,
+    utc_timestamp,
+    write_jsonl,
+)
+
+
+class ParseLineTests(unittest.TestCase):
+    def test_parses_receiver_health_line(self):
+        event = parse_line(
+            "HEALTH,role=receiver,node=1,csi_pps=98,loss=0.02,"
+            "quality=0.91,overflows=0"
+        )
+
+        self.assertEqual(
+            event,
+            {
+                "type": "HEALTH",
+                "role": "receiver",
+                "node": 1,
+                "csi_pps": 98,
+                "loss": 0.02,
+                "quality": 0.91,
+                "overflows": 0,
+            },
+        )
+
+    def test_parses_feature_line(self):
+        event = parse_line(
+            "FEATURE,node=1,motion=0.25,presence=0.75,impact=1.50,baseline=-0.10"
+        )
+
+        self.assertEqual(event["type"], "FEATURE")
+        self.assertEqual(event["node"], 1)
+        self.assertEqual(event["motion"], 0.25)
+        self.assertEqual(event["presence"], 0.75)
+        self.assertEqual(event["impact"], 1.5)
+        self.assertEqual(event["baseline"], -0.1)
+
+    def test_parses_calibration_line_and_preserves_string(self):
+        event = parse_line(
+            "CALIBRATION,node=1,status=ready,frames=3000,csi_pps=100.25,overflows=0"
+        )
+
+        self.assertEqual(event["type"], "CALIBRATION")
+        self.assertEqual(event["status"], "ready")
+        self.assertEqual(event["frames"], 3000)
+        self.assertEqual(event["csi_pps"], 100.25)
+
+    def test_ignores_unstructured_log_line(self):
+        self.assertIsNone(parse_line("I (123) wifi: started"))
+
+    def test_rejects_unsupported_or_malformed_records(self):
+        malformed_lines = [
+            "UNKNOWN,node=1",
+            "HEALTH",
+            "HEALTH,role=receiver,node=1",
+            "HEALTH,role",
+            "HEALTH,=receiver",
+            "HEALTH,role=",
+            "HEALTH,role=receiver,",
+            "HEALTH,role=receiver,role=coordinator",
+            "HEALTH,type=other",
+            "HEALTH,role=receiver,node=one,csi_pps=fast,loss=low,quality=good,overflows=none",
+            "FEATURE,node=1",
+            "FEATURE,node=1,motion=high,presence=0.5,impact=0.0,baseline=0.1",
+            "CALIBRATION,node=1,status=ready",
+            "CALIBRATION,node=1,status=1,frames=3000,csi_pps=100,overflows=0",
+        ]
+
+        for line in malformed_lines:
+            with self.subTest(line=line):
+                self.assertIsNone(parse_line(line))
+
+    def test_converts_integer_and_float_forms_but_preserves_other_strings(self):
+        event = parse_line(
+            "FEATURE,node=-2,motion=-0.50,presence=0.25,impact=0.75,baseline=0.10,"
+            "positive=+3,exponent=1e3,leading=001,status=ready"
+        )
+
+        self.assertEqual(event["node"], -2)
+        self.assertEqual(event["positive"], 3)
+        self.assertEqual(event["motion"], -0.5)
+        self.assertEqual(event["exponent"], 1000.0)
+        self.assertEqual(event["leading"], 1)
+        self.assertEqual(event["status"], "ready")
+
+    def test_rejects_non_finite_and_unconvertible_numbers(self):
+        self.assertIsNone(
+            parse_line(
+                "FEATURE,node=1,motion=1e999,presence=0.5,impact=0.0,baseline=0.1"
+            )
+        )
+        self.assertIsNone(
+            parse_line(
+                "FEATURE,node="
+                + "9" * 5000
+                + ",motion=0.1,presence=0.5,impact=0.0,baseline=0.1"
+            )
+        )
+
+
+class JsonlAndSummaryTests(unittest.TestCase):
+    def test_write_jsonl_adds_timestamp_flushes_and_does_not_mutate_event(self):
+        output = FlushTrackingStringIO()
+        event = {"type": "HEALTH", "node": 1}
+
+        write_jsonl(output, event, "2026-06-11T12:34:56.789Z")
+
+        self.assertTrue(output.getvalue().endswith("\n"))
+        self.assertEqual(
+            json.loads(output.getvalue()),
+            {
+                "type": "HEALTH",
+                "node": 1,
+                "host_timestamp": "2026-06-11T12:34:56.789Z",
+            },
+        )
+        self.assertEqual(event, {"type": "HEALTH", "node": 1})
+        self.assertEqual(output.flush_count, 1)
+
+    def test_formats_all_event_counts_in_stable_order(self):
+        self.assertEqual(
+            format_summary({"FEATURE": 2}),
+            "HEALTH=0 FEATURE=2 CALIBRATION=0",
+        )
+
+    def test_formats_utc_timestamp(self):
+        instant = datetime(2026, 6, 11, 12, 34, 56, 789123, tzinfo=timezone.utc)
+
+        self.assertEqual(utc_timestamp(instant), "2026-06-11T12:34:56.789Z")
+
+
+class CaptureTests(unittest.TestCase):
+    def test_capture_writes_structured_lines_and_reports_each_second(self):
+        serial_port = FakeSerial(
+            [
+                b"HEALTH,role=receiver,node=1,csi_pps=98,loss=0.02,quality=0.91,overflows=0\r\n",
+                b"I (123) wifi: started\r\n",
+                b"FEATURE,node=1,motion=0.25,presence=0.50,impact=0.00,baseline=0.10\r\n",
+            ]
+        )
+        output = io.StringIO()
+        monotonic_values = iter([0.0, 0.2, 1.1, 2.1])
+        timestamps = iter(
+            [
+                "2026-06-11T12:34:56.000Z",
+                "2026-06-11T12:34:58.000Z",
+            ]
+        )
+        summaries = []
+
+        with self.assertRaises(KeyboardInterrupt):
+            capture(
+                serial_port,
+                output,
+                monotonic=lambda: next(monotonic_values),
+                timestamp=lambda: next(timestamps),
+                report=summaries.append,
+            )
+
+        records = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual([record["type"] for record in records], ["HEALTH", "FEATURE"])
+        self.assertEqual(
+            [record["host_timestamp"] for record in records],
+            [
+                "2026-06-11T12:34:56.000Z",
+                "2026-06-11T12:34:58.000Z",
+            ],
+        )
+        self.assertEqual(
+            summaries,
+            [
+                "HEALTH=1 FEATURE=0 CALIBRATION=0",
+                "HEALTH=0 FEATURE=1 CALIBRATION=0",
+            ],
+        )
+
+    def test_capture_writes_raw_log_and_stops_after_duration(self):
+        serial_port = FakeSerial(
+            [
+                b"I (123) wifi: started\r\n",
+                b"HEALTH,role=receiver,node=1,csi_pps=98,loss=0.02,quality=0.91,overflows=0\r\n",
+                b"Guru Meditation Error\r\n",
+            ]
+        )
+        output = io.StringIO()
+        raw_output = FlushTrackingBytesIO()
+        monotonic_values = iter([0.0, 0.2, 0.5, 1.1])
+
+        capture(
+            serial_port,
+            output,
+            raw_output=raw_output,
+            duration=1.0,
+            monotonic=lambda: next(monotonic_values),
+            timestamp=lambda: "2026-06-11T12:34:56.000Z",
+            report=lambda _summary: None,
+        )
+
+        self.assertEqual(
+            raw_output.getvalue(),
+            b"I (123) wifi: started\r\n"
+            b"HEALTH,role=receiver,node=1,csi_pps=98,loss=0.02,quality=0.91,overflows=0\r\n"
+            b"Guru Meditation Error\r\n",
+        )
+        self.assertEqual(raw_output.flush_count, 3)
+        self.assertEqual(len(output.getvalue().splitlines()), 1)
+
+    def test_capture_does_not_parse_partial_line(self):
+        serial_port = FakeSerial(
+            [
+                b"HEALTH,role=receiver,node=1,csi_pps=98,",
+                b"loss=0.02,quality=0.91,overflows=0\r\n",
+            ]
+        )
+        output = io.StringIO()
+        raw_output = io.BytesIO()
+
+        with self.assertRaises(KeyboardInterrupt):
+            capture(serial_port, output, raw_output=raw_output)
+
+        records = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["csi_pps"], 98)
+        self.assertEqual(
+            raw_output.getvalue(),
+            b"HEALTH,role=receiver,node=1,csi_pps=98,"
+            b"loss=0.02,quality=0.91,overflows=0\r\n",
+        )
+
+    def test_capture_preserves_raw_bytes_exactly(self):
+        raw_bytes = b"\xffGuru Meditation\r\n"
+        serial_port = FakeSerial([raw_bytes])
+        raw_output = io.BytesIO()
+
+        with self.assertRaises(KeyboardInterrupt):
+            capture(serial_port, io.StringIO(), raw_output=raw_output)
+
+        self.assertEqual(raw_output.getvalue(), raw_bytes)
+
+    def test_module_import_does_not_import_pyserial(self):
+        self.assertNotIn("serial", vars(capture_serial))
+
+    def test_cli_baud_rate_is_921600(self):
+        self.assertEqual(BAUD_RATE, 921600)
+
+    def test_serial_control_lines_are_disabled_before_open(self):
+        serial_module = mock.Mock()
+        serial_port = mock.Mock()
+        serial_module.Serial.return_value = serial_port
+
+        result = open_serial_port(serial_module, "COM1")
+
+        serial_module.Serial.assert_called_once_with(
+            port=None, baudrate=BAUD_RATE, timeout=1
+        )
+        self.assertIs(result, serial_port)
+        self.assertIs(serial_port.dtr, False)
+        self.assertIs(serial_port.rts, False)
+        self.assertEqual(serial_port.port, "COM1")
+        serial_port.open.assert_called_once_with()
+
+    def test_cli_reports_serial_error_without_traceback(self):
+        stderr = io.StringIO()
+        serial_module = FakeSerialModule()
+
+        with mock.patch.dict(sys.modules, {"serial": serial_module}), mock.patch(
+            "sys.stderr", stderr
+        ):
+            result = main(["--port", "COM1", "--output", "unused.jsonl"])
+
+        self.assertEqual(result, 1)
+        self.assertIn("serial error: disconnected", stderr.getvalue())
+
+    def test_cli_rejects_non_finite_duration(self):
+        for duration in ("nan", "inf"):
+            with self.subTest(duration=duration), mock.patch(
+                "sys.stderr", io.StringIO()
+            ), self.assertRaises(SystemExit):
+                main(["--port", "COM1", "--output", "unused.jsonl", "--duration", duration])
+
+    def test_output_paths_are_validated_before_creation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "capture.jsonl"
+            raw_output = root / "capture.log"
+
+            output.write_text("existing", encoding="utf-8")
+            with self.assertRaises(FileExistsError):
+                validate_output_paths(output, raw_output)
+            self.assertFalse(raw_output.exists())
+
+            with self.assertRaises(ValueError):
+                validate_output_paths(raw_output, raw_output)
+            self.assertFalse(raw_output.exists())
+
+
+class FlushTrackingStringIO(io.StringIO):
+    def __init__(self):
+        super().__init__()
+        self.flush_count = 0
+
+    def flush(self):
+        self.flush_count += 1
+        super().flush()
+
+
+class FlushTrackingBytesIO(io.BytesIO):
+    def __init__(self):
+        super().__init__()
+        self.flush_count = 0
+
+    def flush(self):
+        self.flush_count += 1
+        super().flush()
+
+
+class FakeSerial:
+    def __init__(self, lines):
+        self.lines = iter(lines)
+
+    def readline(self):
+        try:
+            return next(self.lines)
+        except StopIteration:
+            raise KeyboardInterrupt
+
+
+class FakeSerialException(Exception):
+    pass
+
+
+class FakeSerialModule:
+    SerialException = FakeSerialException
+
+    @staticmethod
+    def Serial(*_args, **_kwargs):
+        raise FakeSerialException("disconnected")
+
+
+if __name__ == "__main__":
+    unittest.main()

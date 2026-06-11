@@ -3,4 +3,5 @@
 /firmware/build*/
 /firmware/sdkconfig
 *.jsonl
+/captures/
 __pycache__/

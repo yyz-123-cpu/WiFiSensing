@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+
+import argparse
+import json
+import math
+import re
+import sys
+import time
+from contextlib import nullcontext
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+BAUD_RATE = 921600
+EVENT_TYPES = ("HEALTH", "FEATURE", "CALIBRATION")
+SUMMARY_INTERVAL_SECONDS = 1.0
+
+_REQUIRED_FIELDS = {
+    "FEATURE": {"node", "motion", "presence", "impact", "baseline"},
+    "CALIBRATION": {"node", "status", "frames", "csi_pps", "overflows"},
+}
+_NUMERIC_FIELDS = {
+    "node",
+    "tx_pps",
+    "send_failures",
+    "csi_pps",
+    "loss",
+    "quality",
+    "overflows",
+    "frames",
+    "motion",
+    "presence",
+    "impact",
+    "baseline",
+}
+_STRING_FIELDS = {"role", "status"}
+_INTEGER_PATTERN = re.compile(r"[+-]?\d+")
+_FLOAT_PATTERN = re.compile(
+    r"[+-]?(?:(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)"
+)
+
+
+def _convert_value(value):
+    try:
+        if _INTEGER_PATTERN.fullmatch(value):
+            return int(value)
+        if _FLOAT_PATTERN.fullmatch(value):
+            converted = float(value)
+            return converted if math.isfinite(converted) else None
+    except (ValueError, OverflowError):
+        return None
+    return value
+
+
+def parse_line(line):
+    parts = line.strip().split(",")
+    if len(parts) < 2 or parts[0] not in EVENT_TYPES:
+        return None
+
+    event = {"type": parts[0]}
+    for field in parts[1:]:
+        if field.count("=") != 1:
+            return None
+
+        key, value = (part.strip() for part in field.split("=", 1))
+        if not key or not value or key in event:
+            return None
+        converted = _convert_value(value)
+        if converted is None:
+            return None
+        event[key] = converted
+
+    required = _REQUIRED_FIELDS.get(event["type"])
+    if event["type"] == "HEALTH":
+        role = event.get("role")
+        if role == "coordinator":
+            required = {"role", "tx_pps", "send_failures"}
+        elif role == "receiver":
+            required = {"role", "node", "csi_pps", "loss", "quality", "overflows"}
+        else:
+            return None
+    if not required.issubset(event):
+        return None
+    if any(not isinstance(event.get(field), (int, float)) for field in required & _NUMERIC_FIELDS):
+        return None
+    if any(not isinstance(event.get(field), str) for field in required & _STRING_FIELDS):
+        return None
+
+    return event
+
+
+def utc_timestamp(instant=None):
+    if instant is None:
+        instant = datetime.now(timezone.utc)
+    elif instant.tzinfo is None:
+        instant = instant.replace(tzinfo=timezone.utc)
+
+    return (
+        instant.astimezone(timezone.utc)
+        .isoformat(timespec="milliseconds")
+        .replace("+00:00", "Z")
+    )
+
+
+def write_jsonl(output, event, host_timestamp):
+    record = dict(event)
+    record["host_timestamp"] = host_timestamp
+    output.write(json.dumps(record, separators=(",", ":")) + "\n")
+    output.flush()
+
+
+def format_summary(counts):
+    return " ".join(f"{event_type}={counts.get(event_type, 0)}" for event_type in EVENT_TYPES)
+
+
+def validate_output_paths(output_path, raw_output_path=None):
+    output = Path(output_path)
+    raw_output = Path(raw_output_path) if raw_output_path is not None else None
+
+    if raw_output is not None and output.resolve() == raw_output.resolve():
+        raise ValueError("JSONL and raw output paths must be different")
+    for path in (output, raw_output):
+        if path is not None and path.exists():
+            raise FileExistsError(path)
+    return output, raw_output
+
+
+def open_serial_port(serial_module, port):
+    serial_port = serial_module.Serial(port=None, baudrate=BAUD_RATE, timeout=1)
+    serial_port.dtr = False
+    serial_port.rts = False
+    serial_port.port = port
+    serial_port.open()
+    return serial_port
+
+
+def capture(
+    serial_port,
+    output,
+    *,
+    raw_output=None,
+    duration=None,
+    monotonic=time.monotonic,
+    timestamp=utc_timestamp,
+    report=print,
+):
+    counts = {event_type: 0 for event_type in EVENT_TYPES}
+    started = monotonic()
+    next_summary = started + SUMMARY_INTERVAL_SECONDS
+    pending_line = ""
+
+    while True:
+        raw_line = serial_port.readline()
+        if raw_line:
+            raw_bytes = raw_line if isinstance(raw_line, bytes) else raw_line.encode("utf-8")
+            chunk = (
+                raw_line.decode("utf-8", errors="replace")
+                if isinstance(raw_line, bytes)
+                else raw_line
+            )
+            if raw_output is not None:
+                raw_output.write(raw_bytes)
+                raw_output.flush()
+            pending_line += chunk
+            while "\n" in pending_line:
+                line, pending_line = pending_line.split("\n", 1)
+                event = parse_line(line)
+                if event is not None:
+                    write_jsonl(output, event, timestamp())
+                    counts[event["type"]] += 1
+
+        now = monotonic()
+        if now >= next_summary:
+            report(format_summary(counts))
+            counts = {event_type: 0 for event_type in EVENT_TYPES}
+            while next_summary <= now:
+                next_summary += SUMMARY_INTERVAL_SECONDS
+        if duration is not None and now - started >= duration:
+            return
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Capture structured Wi-Fi sensing serial logs.")
+    parser.add_argument("--port", required=True, help="Serial port, for example COM5.")
+    parser.add_argument("--output", required=True, help="JSONL output path.")
+    parser.add_argument("--raw-output", help="Optional raw serial log path.")
+    parser.add_argument("--duration", type=float, help="Stop after this many seconds.")
+    args = parser.parse_args(argv)
+    if args.duration is not None and (not math.isfinite(args.duration) or args.duration <= 0):
+        parser.error("--duration must be positive")
+    try:
+        output_path, raw_output_path = validate_output_paths(args.output, args.raw_output)
+    except (FileExistsError, ValueError) as error:
+        parser.error(str(error))
+
+    import serial
+
+    try:
+        with open_serial_port(serial, args.port) as serial_port:
+            raw_context = (
+                open(raw_output_path, "xb")
+                if raw_output_path is not None
+                else nullcontext(None)
+            )
+            with open(output_path, "x", encoding="utf-8") as output, raw_context as raw_output:
+                capture(serial_port, output, raw_output=raw_output, duration=args.duration)
+    except KeyboardInterrupt:
+        return 0
+    except (serial.SerialException, OSError) as error:
+        print(f"serial error: {error}", file=sys.stderr)
+        return 1
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
