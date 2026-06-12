@@ -63,6 +63,28 @@ class ParseLineTests(unittest.TestCase):
         self.assertEqual(event["frames"], 3000)
         self.assertEqual(event["csi_pps"], 100.25)
 
+    def test_parses_fusion_line(self):
+        event = parse_line(
+            "FUSION,motion=0.15,presence=0.75,impact=0.45,active=3,stale=0,"
+            "offline=0,impact_nodes=2,degraded=0,state=POST_IMPACT_VERIFY"
+        )
+
+        self.assertEqual(
+            event,
+            {
+                "type": "FUSION",
+                "motion": 0.15,
+                "presence": 0.75,
+                "impact": 0.45,
+                "active": 3,
+                "stale": 0,
+                "offline": 0,
+                "impact_nodes": 2,
+                "degraded": 0,
+                "state": "POST_IMPACT_VERIFY",
+            },
+        )
+
     def test_ignores_unstructured_log_line(self):
         self.assertIsNone(parse_line("I (123) wifi: started"))
 
@@ -82,6 +104,12 @@ class ParseLineTests(unittest.TestCase):
             "FEATURE,node=1,motion=high,presence=0.5,impact=0.0,baseline=0.1",
             "CALIBRATION,node=1,status=ready",
             "CALIBRATION,node=1,status=1,frames=3000,csi_pps=100,overflows=0",
+            "FUSION,motion=0.1,presence=0.5,impact=0.4,active=3,stale=0,"
+            "offline=0,impact_nodes=2,degraded=0,state=UNKNOWN",
+            "FUSION,motion=bad,presence=0.5,impact=0.4,active=3,stale=0,"
+            "offline=0,impact_nodes=2,degraded=0,state=NORMAL",
+            "FUSION,motion=0.1,presence=0.5,impact=0.4,active=3,stale=0,"
+            "offline=0,impact_nodes=2,degraded=2,state=NORMAL",
         ]
 
         for line in malformed_lines:
@@ -138,7 +166,7 @@ class JsonlAndSummaryTests(unittest.TestCase):
     def test_formats_all_event_counts_in_stable_order(self):
         self.assertEqual(
             format_summary({"FEATURE": 2}),
-            "HEALTH=0 FEATURE=2 CALIBRATION=0",
+            "HEALTH=0 FEATURE=2 CALIBRATION=0 FUSION=0",
         )
 
     def test_formats_utc_timestamp(self):
@@ -187,8 +215,8 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(
             summaries,
             [
-                "HEALTH=1 FEATURE=0 CALIBRATION=0",
-                "HEALTH=0 FEATURE=1 CALIBRATION=0",
+                "HEALTH=1 FEATURE=0 CALIBRATION=0 FUSION=0",
+                "HEALTH=0 FEATURE=1 CALIBRATION=0 FUSION=0",
             ],
         )
 

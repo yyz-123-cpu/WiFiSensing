@@ -12,12 +12,23 @@ from pathlib import Path
 
 
 BAUD_RATE = 921600
-EVENT_TYPES = ("HEALTH", "FEATURE", "CALIBRATION")
+EVENT_TYPES = ("HEALTH", "FEATURE", "CALIBRATION", "FUSION")
 SUMMARY_INTERVAL_SECONDS = 1.0
 
 _REQUIRED_FIELDS = {
     "FEATURE": {"node", "motion", "presence", "impact", "baseline"},
     "CALIBRATION": {"node", "status", "frames", "csi_pps", "overflows"},
+    "FUSION": {
+        "motion",
+        "presence",
+        "impact",
+        "active",
+        "stale",
+        "offline",
+        "impact_nodes",
+        "degraded",
+        "state",
+    },
 }
 _NUMERIC_FIELDS = {
     "node",
@@ -32,8 +43,22 @@ _NUMERIC_FIELDS = {
     "presence",
     "impact",
     "baseline",
+    "active",
+    "stale",
+    "offline",
+    "impact_nodes",
+    "degraded",
+    "ingress_overflows",
+    "decode_errors",
+    "rejected_features",
 }
-_STRING_FIELDS = {"role", "status"}
+_STRING_FIELDS = {"role", "status", "state"}
+_FUSION_STATES = {
+    "NORMAL",
+    "IMPACT_CANDIDATE",
+    "POST_IMPACT_VERIFY",
+    "FALL_SUSPECTED",
+}
 _INTEGER_PATTERN = re.compile(r"[+-]?\d+")
 _FLOAT_PATTERN = re.compile(
     r"[+-]?(?:(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)"
@@ -85,6 +110,9 @@ def parse_line(line):
         return None
     if any(not isinstance(event.get(field), str) for field in required & _STRING_FIELDS):
         return None
+    if event["type"] == "FUSION":
+        if event["state"] not in _FUSION_STATES or event["degraded"] not in (0, 1):
+            return None
 
     return event
 
