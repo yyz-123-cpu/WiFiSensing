@@ -62,3 +62,11 @@
 - 构建镜像 SHA-256：coordinator `E4B863C4CBE320EC5D799F60223E734675AB47428E94C4AB50D290661342D9FE`；receiver `A71DB322E1286F5642DD5446B831B67F51C05E3AEDA46EE6F2A1EC7644752AF6`。
 - ASCII detached worktree `C:\codex-wifi-idf-build` 已对齐 `7aac5a8` 且保持干净。
 - 当前电脑没有检测到串口设备；下一步为 Task 10 双板刷写、校准、五分钟链路验收和桌面场景采集。
+- Task 10 双板实测推进：COM3 确认为 coordinator，COM4 确认为 receiver，两块板均使用板载 PCB 天线。
+- 通过真实采集迭代单链路算法：拆分 CSI producer/consumer、吸收突发调度、移除未校正相位对冲击分数的影响，并从空间 CSI 残差派生动态特征。
+- 新增静态占用检测：以校准 RSSI 为基线，使用绝对偏移、滞回、连续确认和慢空场参考跟踪；最终提交 `7ed448e` 将连续确认缩短至 300 ms，并把候选最大帧间隔收紧至 100 ms。
+- `7ed448e` 主机 CTest 普通/严格构建均 3/3 通过，Python 测试 21/21 通过；独立复查无 blocking findings。
+- 最终 3 轮提示占用复验通过：3/3 放入与 3/3 移出均识别，所有稳定区间准确率 100%，溢出 0。
+- 完成标定后 360.99 秒双板链路验收：coordinator 100 PPS 且发送失败 0；receiver 平均 92.35 PPS、质量均值 0.997、丢包均值 0.0765、溢出 0、异常复位/崩溃 0、特征输出 10 Hz。
+- 五分钟单链路验收结论为 PASS，详细记录见 `docs/bringup/phase-1-7ed448e-acceptance-report.md`。
+- Phase 1 尚未整体完成：仍需记录重复冲击检查和 coordinator 断电后的 receiver 无陈旧特征检查。

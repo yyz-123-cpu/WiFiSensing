@@ -10,14 +10,15 @@
 
 - 分支：`codex/phase-1-single-link-csi`
 - 已确认设计：`docs/superpowers/specs/2026-06-06-wifi-sensing-safety-system-design.md`
-- 当前任务：Task 9 已完成并验证；进入 Task 10 双板硬件验收
-- 目前没有连接到电脑的串口设备
+- 当前任务：Task 10 双板五分钟链路验收已通过；完成剩余重复冲击和 coordinator 断电检查后关闭 Phase 1
+- COM3：coordinator，PCB 天线，factory MAC `dc:b4:d9:2b:dc:28`
+- COM4：receiver，PCB 天线，factory MAC `e0:72:a1:f3:bb:f4`
 - ESP-IDF 可用版本：`E:\software\Espressif\frameworks\esp-idf-v5.5.1`
 - Python 环境：`E:\software\Espressif\python_env\idf5.5_py3.11_env`
 - 主机 C 编译器：`D:\vscode\mingw64\bin\gcc.exe`
 - ESP-IDF 在中文工作区路径下会把 `D:\WiFi感知` 错转码为 `D:\WiFi鎰熺煡`；IDF 构建必须通过指向同一仓库的临时 ASCII 路径映射执行。
 - 固件构建统一使用真实纯 ASCII detached worktree：`C:\codex-wifi-idf-build`。构建前将它 checkout 到待验证提交，并显式加入 Ninja、CMake、Xtensa 工具路径及 `ESP_ROM_ELF_DIR=E:\software\Espressif\tools\esp-rom-elfs\20241011`。
-- ASCII worktree 当前已对齐 `7aac5a8` 且干净。
+- ASCII worktree 当前已对齐固件提交 `7ed448e`；存在一个与本任务无关的旧未跟踪构建目录，不要删除。
 - 双角色必须使用不同 build 目录和 build-local `sdkconfig`，并显式传入 `sdkconfig.coordinator` / `sdkconfig.receiver`；否则两份固件可能都落到 coordinator。
 - 硬件执行清单：`docs/bringup/phase-1-hardware-checklist.md`
 
@@ -34,15 +35,20 @@
 - `6973a06`：Task 7 固定容量 lock-free SPSC CSI 队列与 ESP-IDF CSI 回调适配器；修复并发覆盖导致 consumer 永久自旋的问题，host CTest 普通/严格构建 3/3 通过，ESP-IDF 强制重新配置后真实编译组件。
 - `130a05a`：Task 8 单链路 ESP-NOW coordinator/receiver 运行时；双角色独立构建与审查通过。
 - `7aac5a8`：Task 9 串口采集工具、Python 测试和可复现双板 bring-up 清单；最终独立复审无 blocking/important 问题。
+- `7ed448e`：静态占用连续确认缩短至 300 ms，并将候选最大帧间隔收紧至 100 ms；边界测试与独立复查通过。
+- `8217383`：新增可重复的 3 轮占用提示与动作标记脚本。
 
 ## 最新验证
 
-- Python：`python -B -m unittest discover -s tests/python`，20/20 通过。
+- Python：21/21 通过。
 - Host CTest：普通与严格警告构建均 3/3 通过。
-- ESP-IDF v5.5.1 隔离构建：coordinator `0xbba50`，receiver `0xbdd90`。
+- ESP-IDF v5.5.1 隔离构建：coordinator `0xbba50`，receiver `0xbe0f0`。
 - 生成角色宏分别为 `CONFIG_SENSING_ROLE_COORDINATOR` 与 `CONFIG_SENSING_ROLE_RECEIVER`。
-- coordinator SHA-256：`E4B863C4CBE320EC5D799F60223E734675AB47428E94C4AB50D290661342D9FE`
-- receiver SHA-256：`A71DB322E1286F5642DD5446B831B67F51C05E3AEDA46EE6F2A1EC7644752AF6`
+- coordinator SHA-256：`DB82B98BAAFDDE1C92F162DD0DD2C5184E60995B3BD9C2250D68F1683FC4B83B`
+- receiver SHA-256：`8C062F0BBDB320361B4AE49F39AD8B7E808618DBE350E3885623A2D279E46AB0`
+- 最终提示占用复验：3/3 放入、3/3 移出，稳定区间均为 100%，溢出 0。
+- 五分钟链路验收：标定后 360.99 s；coordinator 100 PPS、receiver 92.35 PPS、质量 0.997、丢包 0.0765、溢出 0、崩溃 0、特征 10 Hz。
+- 详细验收记录：`docs/bringup/phase-1-7ed448e-acceptance-report.md`
 
 ## 执行规则
 
@@ -55,4 +61,4 @@
 
 ## 下一步
 
-连接两块 ESP32-S3，严格执行 `docs/bringup/phase-1-hardware-checklist.md`。当前唯一阻塞是没有检测到串口设备；不要在没有真实采集证据时宣告 Phase 1 完成。
+严格协调用户完成剩余两项 Task 10 硬件证据：重复冲击检查，以及最后执行的 coordinator 断电/no-stale-feature 检查。完成前不要宣告 Phase 1 整体完成。
