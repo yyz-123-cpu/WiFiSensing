@@ -17,7 +17,7 @@ Never infer that a board was moved, reset, disconnected, or acted upon.
 
 ## Verified Build Record
 
-- Source commit: `79678c7`
+- Source commit: `44622fc`
 - ESP-IDF: v5.5.1
 - Fixed channel: 6
 - Coordinator station MAC: `02:00:00:00:00:01`
@@ -26,13 +26,15 @@ Never infer that a board was moved, reset, disconnected, or acted upon.
 
 | Image | Build directory | Size | SHA-256 |
 | --- | --- | ---: | --- |
-| Coordinator | `C:\codex-wifi-idf-build\firmware\build-coordinator-79678c7` | 772864 | `756162C35F3BD412139A0D530C33F537A9952C4F6649A279930C27C187F3EBB8` |
+| Coordinator | `C:\codex-wifi-idf-build\firmware\build-coordinator-79678c7` | 772864 | `71DF437000DEB509EC75AF7D7BCF9C81C088FE0997651C0034AA4C3F56996E77` |
 | Receiver 1 | `C:\codex-wifi-idf-build\firmware\build-receiver1-79678c7` | 778656 | `60B5C890FE9121E6722E184AD67C24DF31413B75E0FEB9360BFE508F0E782EF3` |
 | Receiver 2 | `C:\codex-wifi-idf-build\firmware\build-receiver2-79678c7` | 778672 | `4855A1B05B07C2FC33517F0268A6585A68498CC3673802CA8506583F1666AA69` |
 | Receiver 3 | `C:\codex-wifi-idf-build\firmware\build-receiver3-79678c7` | 778672 | `C00CC27823CB616202CD114A1DF050BAD84B49734458D6164E6D4ED07B903527` |
 
 Generated configurations were verified to contain one coordinator role and
 three receiver roles with unique node IDs 1, 2, and 3.
+The build directories retain their initial `79678c7` names but were
+incrementally rebuilt and verified from source commit `44622fc`.
 
 ## Stage A: Two-Board Feature-Uplink Proof
 
