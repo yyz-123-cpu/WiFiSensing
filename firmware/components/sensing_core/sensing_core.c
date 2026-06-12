@@ -9,9 +9,9 @@
 #define SENSING_HAMPEL_THRESHOLD 3.0f
 #define SENSING_MOTION_DELTA_SCALE 2.0f
 #define SENSING_MOTION_STDDEV_SCALE 1.5f
-#define SENSING_PRESENCE_DISTANCE_SCALE 1.5f
-#define SENSING_IMPACT_DISTANCE_SCALE 4.0f
-#define SENSING_PRESENCE_DISTANCE_WEIGHT 0.6f
+#define SENSING_PRESENCE_RESIDUAL_SCALE 1.5f
+#define SENSING_IMPACT_SPATIAL_SCALE 1.5f
+#define SENSING_PRESENCE_RESIDUAL_WEIGHT 0.6f
 #define SENSING_PRESENCE_MOTION_WEIGHT 0.4f
 #define SENSING_PI 3.14159265358979323846f
 #define SENSING_TWO_PI (2.0f * SENSING_PI)
@@ -465,7 +465,8 @@ static void sensing_pipeline_update_activity(sensing_pipeline_t *pipeline)
                          SENSING_MEDIUM_WINDOW;
 
     for (size_t index = 0; index < pipeline->medium_count; index++) {
-        const float value = pipeline->medium_distance[(first + index) % SENSING_MEDIUM_WINDOW];
+        const float value =
+            pipeline->medium_spatial_residual[(first + index) % SENSING_MEDIUM_WINDOW];
         sum += value;
         sum_squares += value * value;
         if (index > 0) {
@@ -486,12 +487,12 @@ static void sensing_pipeline_update_activity(sensing_pipeline_t *pipeline)
     const float variance_score =
         sensing_clamp_score(sqrtf(variance) / SENSING_MOTION_STDDEV_SCALE);
     const float motion = fmaxf(delta_score, variance_score);
-    const float distance_presence =
-        sensing_clamp_score(mean / SENSING_PRESENCE_DISTANCE_SCALE);
+    const float residual_presence =
+        sensing_clamp_score(mean / SENSING_PRESENCE_RESIDUAL_SCALE);
 
     pipeline->feature.motion_score = sensing_clamp_score(motion);
     pipeline->feature.presence_score =
-        sensing_clamp_score(SENSING_PRESENCE_DISTANCE_WEIGHT * distance_presence +
+        sensing_clamp_score(SENSING_PRESENCE_RESIDUAL_WEIGHT * residual_presence +
                             SENSING_PRESENCE_MOTION_WEIGHT * motion);
 }
 
@@ -557,12 +558,12 @@ bool sensing_pipeline_push(sensing_pipeline_t *pipeline, const sensing_csi_frame
                                    SENSING_FAST_WINDOW,
                                    pipeline->fast_count,
                                    pipeline->fast_next);
-    const float impact = distance_peak / SENSING_IMPACT_DISTANCE_SCALE;
-    sensing_ring_push(pipeline->medium_distance,
+    const float impact = spatial_residual_peak / SENSING_IMPACT_SPATIAL_SCALE;
+    sensing_ring_push(pipeline->medium_spatial_residual,
                       SENSING_MEDIUM_WINDOW,
                       &pipeline->medium_count,
                       &pipeline->medium_next,
-                      filtered_distance);
+                      pipeline->latest_spatial_residual);
 
     pipeline->previous_raw_distance = raw_distance;
     pipeline->has_raw_distance = true;

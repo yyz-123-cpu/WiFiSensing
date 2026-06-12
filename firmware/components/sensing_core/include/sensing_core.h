@@ -71,7 +71,7 @@ typedef struct {
     float fast_phase_acceleration[SENSING_FAST_WINDOW];
     float fast_common_mode[SENSING_FAST_WINDOW];
     float fast_spatial_residual[SENSING_FAST_WINDOW];
-    float medium_distance[SENSING_MEDIUM_WINDOW];
+    float medium_spatial_residual[SENSING_MEDIUM_WINDOW];
     float latest_spatial_cv;
     float latest_common_mode;
     float latest_spatial_residual;

@@ -375,7 +375,7 @@ static void test_pipeline_tracks_spatial_variation_of_selected_subcarriers(void)
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.0f, pipeline.latest_spatial_cv);
 }
 
-static void test_pipeline_alternating_frames_raise_motion_and_presence(void)
+static void test_pipeline_common_amplitude_changes_do_not_trigger_activity(void)
 {
     sensing_pipeline_t pipeline;
     sensing_calibration_t calibration = sensing_pipeline_calibration();
@@ -385,6 +385,34 @@ static void test_pipeline_alternating_frames_raise_motion_and_presence(void)
     for (uint32_t sequence = 1; sequence <= TEST_PIPELINE_FRAMES; sequence++) {
         const int8_t amplitude = sequence % 2 == 0 ? 50 : 70;
         sensing_csi_frame_t frame = sensing_pipeline_frame(sequence, amplitude);
+        TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &frame));
+    }
+
+    TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&pipeline, &feature));
+    TEST_ASSERT_TRUE(feature.motion_score < 0.2f);
+    TEST_ASSERT_TRUE(feature.presence_score < 0.2f);
+    TEST_ASSERT_TRUE(feature.impact_score < 0.2f);
+    assert_feature_scores_are_bounded(&feature);
+}
+
+static void test_pipeline_local_amplitude_changes_raise_motion_and_presence(void)
+{
+    sensing_pipeline_t pipeline;
+    sensing_calibration_t calibration = sensing_pipeline_calibration();
+    sensing_feature_t feature;
+
+    TEST_ASSERT_TRUE(sensing_pipeline_init(&pipeline, &calibration));
+    for (uint32_t sequence = 1; sequence <= TEST_PIPELINE_FRAMES; sequence++) {
+        sensing_csi_frame_t frame = sensing_pipeline_frame(sequence, 50);
+
+        if (sequence % 2 != 0) {
+            sensing_pipeline_set_selected_amplitude_range(
+                &frame,
+                &calibration,
+                SENSING_SELECTED_SUBCARRIERS / 2,
+                SENSING_SELECTED_SUBCARRIERS / 2,
+                100);
+        }
         TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &frame));
     }
 
@@ -407,7 +435,13 @@ static void test_pipeline_single_impact_is_retained_within_fast_window(void)
         TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &frame));
     }
 
-    sensing_csi_frame_t impact = sensing_pipeline_frame(SENSING_FAST_WINDOW + 1, 100);
+    sensing_csi_frame_t impact = sensing_pipeline_frame(SENSING_FAST_WINDOW + 1, 50);
+    sensing_pipeline_set_selected_amplitude_range(
+        &impact,
+        &calibration,
+        SENSING_SELECTED_SUBCARRIERS / 2,
+        SENSING_SELECTED_SUBCARRIERS / 2,
+        100);
     TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &impact));
 
     for (uint32_t offset = 1; offset <= 2; offset++) {
@@ -617,7 +651,8 @@ int main(void)
     test_pipeline_quiet_frames_have_low_activity_and_high_quality();
     test_pipeline_copies_calibration_and_tracks_rssi_delta();
     test_pipeline_tracks_spatial_variation_of_selected_subcarriers();
-    test_pipeline_alternating_frames_raise_motion_and_presence();
+    test_pipeline_common_amplitude_changes_do_not_trigger_activity();
+    test_pipeline_local_amplitude_changes_raise_motion_and_presence();
     test_pipeline_single_impact_is_retained_within_fast_window();
     test_pipeline_invalid_push_only_lowers_quality();
     test_pipeline_phase_unwrap_avoids_boundary_spike();
