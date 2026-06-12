@@ -96,5 +96,36 @@ Phase 1 overall completion: **PENDING**
 
 Remaining hardware evidence:
 
-- repeatable impact check;
 - coordinator power-off and receiver no-stale-feature check.
+
+## Repeatable Impact Experiments
+
+### Finger Taps
+
+- Receiver capture: `captures/7ed448e-final-prompted-impact20-com4.jsonl`
+- Action markers: `captures/7ed448e-final-prompted-impact20-markers.jsonl`
+- Average receiver CSI rate: 93.24 PPS.
+- Queue overflow increase: 0.
+- Empty baseline impact maximum: 0.33.
+- Prompted tap impact range: 0.21-0.34.
+- Result: **FAIL**. Finger taps were not distinguishable from empty-scene
+  variation. This is consistent with the spatial-residual impact feature
+  suppressing common-mode table vibration.
+
+### Bottle Tips
+
+- Receiver capture: `captures/7ed448e-final-prompted-bottle-tip20-com4.jsonl`
+- Action markers: `captures/7ed448e-final-prompted-bottle-tip20-markers.jsonl`
+- Average receiver CSI rate: 95.61 PPS.
+- Queue overflow increase: 0.
+- Bottle-tip impact range: 0.28-0.65.
+- Bottle-prepare impact range: 0.27-1.00.
+- At an impact threshold of 0.4, tips triggered 17/20 but normal bottle
+  preparation also triggered 16/20.
+- Result: **FAIL**. The single-link feature cannot reliably distinguish a
+  bottle tip from the normal preparation/recovery action.
+
+Do not lower the impact threshold to force a pass. Reliable suspected-fall
+detection remains a multi-stage and multi-node task: spatially consistent
+impact evidence, followed by a stable occupied region and abnormal stillness.
+Use a mechanical action fixture for the final repeatability study.
