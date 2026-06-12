@@ -27,6 +27,13 @@ Phase 2A is complete only when all of these are true:
 
 Region fingerprints, trajectory, Web UI, NVS persistence, and physical alarm outputs are outside this plan.
 
+Known gating risk: protocol v1 carries the receiver's aggregate `impact_score`
+but not `distance_peak`, `common_mode_peak`, `spatial_residual_peak`, or a
+unique impact-event identifier. The first multi-node captures must determine
+whether v1 evidence closes the impact gate. If it does not, add a compact
+protocol v2 that preserves those event features; do not lower the single-node
+impact threshold to force a pass.
+
 ## File Structure
 
 ```text
@@ -309,7 +316,9 @@ git commit -m "feat: add multi-node impact stillness detector"
 - Modify: `firmware/components/radio_link/include/radio_link.h`
 - Modify: `firmware/components/radio_link/radio_link.c`
 - Modify: `firmware/main/CMakeLists.txt`
+- Modify: `firmware/main/Kconfig.projbuild`
 - Modify: `firmware/main/app_main.c`
+- Modify: `firmware/sdkconfig.coordinator`
 
 - [ ] **Step 1: Add the receive callback contract**
 
@@ -358,6 +367,10 @@ HEALTH,role=coordinator,tx_pps=100,send_failures=0,ingress_overflows=0,decode_er
 ```
 
 Preserve the existing 100 PPS probe loop and receiver behavior.
+
+Bind each node ID to a configured factory station MAC. Reject unknown source
+MACs and MAC/node-ID mismatches before they can vote in fusion. Leave a node
+unconfigured until its factory MAC has been physically identified.
 
 - [ ] **Step 4: Build isolated coordinator and receiver images**
 

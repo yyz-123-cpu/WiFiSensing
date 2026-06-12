@@ -56,3 +56,16 @@
 | ESP-IDF v5.5.1 在 Windows 中文工作区路径下生成 Kconfig 文件失败 | 2 | 工具将 `D:\WiFi感知` 错转码为不存在的路径；后续通过指向同一仓库的临时 ASCII 路径映射执行 IDF 构建 |
 | 多个只读审查子代理在简单 diff 上长时间空转 | 4 | 关闭空转代理；后续向独立审查代理直接提供完整差异和固定输出格式，减少工具探索 |
 | 未显式隔离 `SDKCONFIG` 的双角色构建都落到 coordinator | 1 | 清理错误构建目录；后续只使用角色独立 build 目录、build-local `sdkconfig` 和对应 defaults，并核对生成宏 |
+# Phase 2A Immediate Status
+
+- [x] Write the Phase 2A multi-node fusion implementation plan.
+- [x] Implement and host-test bounded feature ingress.
+- [x] Implement and host-test freshness-weighted three-node fusion.
+- [x] Implement and host-test impact-then-stillness state machine.
+- [x] Integrate ESP-NOW receive callback and coordinator fusion runtime.
+- [x] Add unique receiver node 1/2/3 build configurations.
+- [x] Add structured `FUSION` serial capture support.
+- [x] Build and verify four isolated ESP-IDF images.
+- [ ] Flash COM3/COM4 and prove one-node feature uplink.
+- [ ] Identify and bind receiver node 2/3 factory MACs.
+- [ ] Run four-board transport, degraded-mode, and event acceptance.

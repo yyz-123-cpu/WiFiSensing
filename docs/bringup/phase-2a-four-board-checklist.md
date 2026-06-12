@@ -1,0 +1,143 @@
+# Phase 2A Four-Board Bring-Up Checklist
+
+This checklist brings up one coordinator and three receiver nodes for the
+desktop-scale multi-node fusion milestone.
+
+## Physical Coordination Rule
+
+For every physical action:
+
+1. Explain the exact action and expected observation.
+2. Stop and wait for the operator to say they are ready.
+3. Announce that capture or flashing has started.
+4. Wait for the operator to report completion.
+5. Only then label and analyze the evidence.
+
+Never infer that a board was moved, reset, disconnected, or acted upon.
+
+## Verified Build Record
+
+- Source commit: `79678c7`
+- ESP-IDF: v5.5.1
+- Fixed channel: 6
+- Coordinator station MAC: `02:00:00:00:00:01`
+- Current receiver node 1 factory MAC: `e0:72:a1:f3:bb:f4`
+- Receiver node 2 and 3 factory MACs: not yet identified
+
+| Image | Build directory | Size | SHA-256 |
+| --- | --- | ---: | --- |
+| Coordinator | `C:\codex-wifi-idf-build\firmware\build-coordinator-79678c7` | 772864 | `756162C35F3BD412139A0D530C33F537A9952C4F6649A279930C27C187F3EBB8` |
+| Receiver 1 | `C:\codex-wifi-idf-build\firmware\build-receiver1-79678c7` | 778656 | `60B5C890FE9121E6722E184AD67C24DF31413B75E0FEB9360BFE508F0E782EF3` |
+| Receiver 2 | `C:\codex-wifi-idf-build\firmware\build-receiver2-79678c7` | 778672 | `4855A1B05B07C2FC33517F0268A6585A68498CC3673802CA8506583F1666AA69` |
+| Receiver 3 | `C:\codex-wifi-idf-build\firmware\build-receiver3-79678c7` | 778672 | `C00CC27823CB616202CD114A1DF050BAD84B49734458D6164E6D4ED07B903527` |
+
+Generated configurations were verified to contain one coordinator role and
+three receiver roles with unique node IDs 1, 2, and 3.
+
+## Stage A: Two-Board Feature-Uplink Proof
+
+Use the currently identified boards without moving them:
+
+- COM3: coordinator
+- COM4: receiver node 1
+
+Flash the coordinator image to COM3 and receiver 1 image to COM4. Start
+structured serial capture on both ports, then reset both boards only after the
+operator confirms readiness.
+
+After receiver calibration, require:
+
+```text
+COM4: CALIBRATION,node=1,status=ready
+COM4: FEATURE,node=1 at 8-12 Hz
+COM3: FUSION with active=1,degraded=1
+COM3: ingress_overflows=0,decode_errors=0,rejected_features=0
+```
+
+`active=1,degraded=1` is expected in this stage. Any nonzero rejected-feature
+count means the configured node-1 MAC binding or packet ordering must be
+investigated before connecting more boards.
+
+## Stage B: Identify The Remaining Boards
+
+Connect only one unidentified board at a time so port and MAC cannot be
+confused. Record:
+
+| Role | Port | Factory MAC | Physical marking |
+| --- | --- | --- | --- |
+| Coordinator | COM3 | `dc:b4:d9:2b:dc:28` | |
+| Receiver 1 | COM4 | `e0:72:a1:f3:bb:f4` | |
+| Receiver 2 | | | |
+| Receiver 3 | | | |
+
+Read each MAC:
+
+```powershell
+$idfPython = 'E:\software\Espressif\python_env\idf5.5_py3.11_env\Scripts\python.exe'
+& $idfPython -m esptool --chip esp32s3 -p COMx read_mac
+```
+
+Write receiver 2 and 3 MACs into `firmware/sdkconfig.coordinator`, rebuild the
+coordinator in a new isolated build directory, and record its new hash. Do not
+accept unconfigured or dynamically claimed node identities.
+
+## Stage C: Flash And Place Four Boards
+
+Flash exactly one role to each recorded port:
+
+| Role | Defaults file |
+| --- | --- |
+| Coordinator | `sdkconfig.coordinator` |
+| Receiver 1 | `sdkconfig.receiver1` |
+| Receiver 2 | `sdkconfig.receiver2` |
+| Receiver 3 | `sdkconfig.receiver3` |
+
+Freeze and record the desktop coordinates and antenna orientations before
+calibration. Divide the desktop into door, activity, and bed regions. Do not
+move boards after calibration.
+
+## Stage D: Transport And Degraded-Mode Gate
+
+Capture all four serial ports for at least five minutes after all three
+receivers report successful calibration.
+
+Require:
+
+| Metric | Gate |
+| --- | --- |
+| Coordinator TX | 95-105 PPS |
+| Receiver CSI rate | at least 80 PPS per receiver |
+| Receiver feature rate | 8-12 Hz per receiver |
+| Fusion active nodes | 3 during healthy operation |
+| Ingress overflows | 0 |
+| Decode errors | 0 |
+| Rejected features | 0 after startup |
+| Unexpected reset/crash | 0 |
+
+Disconnect one receiver only after an explicit start instruction. Require
+`stale=1` after 500 ms, `offline=1` after 3000 ms, `degraded=1`, and continued
+global motion/presence output. Reconnect it and require automatic recovery to
+three active nodes without consuming old features.
+
+## Stage E: Impact-Then-Stillness Gate
+
+Use a repeatable mechanical bottle-tip fixture with fixed release and resting
+positions. Preserve raw logs and independent action markers.
+
+| Scenario | Repeats | Required result |
+| --- | ---: | --- |
+| Impact followed by at least 12 s stillness | 20 | at least 18 `FALL_SUSPECTED` |
+| Impact followed by immediate recovery | 20 | 0 `FALL_SUSPECTED` |
+| Normal fast movement without impact/stillness | 20 | at most 1 `FALL_SUSPECTED` |
+| Object placement/upright action | 20 | at most 1 `FALL_SUSPECTED` |
+
+Score impact candidates and final alarms separately. If current protocol-v1
+evidence cannot separate the scenarios, preserve the captures and implement
+protocol v2 event evidence. Do not lower the single-node impact threshold to
+force a pass.
+
+## Completion Decision
+
+Phase 2A remains incomplete until four-board transport, degraded operation,
+and the repeatable event matrix pass. Afterward, re-run and update the formal
+Phase 1 impact completion gate.

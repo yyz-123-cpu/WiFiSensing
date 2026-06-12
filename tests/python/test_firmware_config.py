@@ -26,6 +26,13 @@ class FirmwareConfigTests(unittest.TestCase):
                 self.assertIn("# CONFIG_SENSING_ROLE_COORDINATOR is not set", text)
                 self.assertIn(f"CONFIG_SENSING_NODE_ID={node_id}", text)
 
+    def test_node_id_kconfig_is_limited_to_three_receivers(self):
+        kconfig = (ROOT / "firmware" / "main" / "Kconfig.projbuild").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn('config SENSING_NODE_ID\n        int "Receiver node ID"\n        range 1 3', kconfig)
+
 
 if __name__ == "__main__":
     unittest.main()

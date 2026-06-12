@@ -76,3 +76,15 @@
 - 完成 coordinator 断电失效检查：COM3 断开后约 1 秒，COM4 报告 CSI 0、loss 1.0、quality 0.0；持续 24 秒无陈旧 FEATURE、无溢出、无崩溃，结论 PASS。
 - Phase 1 单链路工程基础完成：传输、校准、占用、健康、五分钟稳定性和断电失效处理均通过；但正式 Phase 1 验收因重复冲击不可区分而为 FAIL，完成门槛保持开放。
 - 开始多接收节点融合的前置工作以解决冲击门槛；解决后必须重新执行 Phase 1 正式完成门槛。
+# 2026-06-12 Phase 2A Checkpoint
+
+- Added coordinator ESP-NOW feature ingress, static MAC/node binding, 100 ms
+  three-node fusion, freshness/degraded handling, and impact-then-stillness
+  state machine in commits `e2c5c6b` and `79678c7`.
+- Host CTest ordinary and strict builds pass 6/6; Python tests pass 23/23.
+- ESP-IDF v5.5.1 builds pass for coordinator and receiver node IDs 1, 2, and
+  3. Generated role and node-ID configurations were verified.
+- Current coordinator binds receiver node 1 MAC `e0:72:a1:f3:bb:f4`; receiver
+  node 2 and 3 MACs remain unconfigured until those boards are identified.
+- Next physical gate: flash COM3 and COM4 for the two-board feature-uplink
+  proof, then identify and bind the remaining receiver boards.

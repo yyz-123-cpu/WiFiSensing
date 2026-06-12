@@ -64,3 +64,15 @@
 ## 下一步
 
 基于 Phase 1 实测结果细化三接收节点融合计划。保留 `7ed448e` 作为单链路固件基线；不要降低 impact 阈值，疑似跌倒必须依赖多节点一致性、冲击后静止状态机和机械化动作夹具。解决后重新执行正式 Phase 1 完成门槛。
+# Phase 2A Current Checkpoint
+
+- Current source commit: `79678c7`
+- Plan: `docs/superpowers/plans/2026-06-12-phase-2a-multi-node-fusion.md`
+- Hardware checklist: `docs/bringup/phase-2a-four-board-checklist.md`
+- COM3 remains coordinator; COM4 remains receiver node 1.
+- Coordinator currently accepts only receiver node 1 factory MAC
+  `e0:72:a1:f3:bb:f4`; node 2 and 3 are intentionally unconfigured.
+- Host CTest ordinary/strict: 6/6. Python: 23/23.
+- ESP-IDF v5.5.1 coordinator and receiver1/2/3 isolated builds: PASS.
+- Next action requires explicit operator readiness before flashing COM3 and
+  COM4 for the two-board feature-uplink proof.

@@ -27,7 +27,7 @@ menu "WiFi sensing"
 
     config SENSING_NODE_ID
         int "Receiver node ID"
-        range 1 255
+        range 1 3
         default 1
         help
             Node identifier encoded in receiver feature reports.
