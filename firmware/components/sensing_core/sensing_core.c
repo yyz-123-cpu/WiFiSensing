@@ -11,7 +11,6 @@
 #define SENSING_MOTION_STDDEV_SCALE 1.5f
 #define SENSING_PRESENCE_DISTANCE_SCALE 1.5f
 #define SENSING_IMPACT_DISTANCE_SCALE 4.0f
-#define SENSING_IMPACT_PHASE_SCALE 1.5f
 #define SENSING_PRESENCE_DISTANCE_WEIGHT 0.6f
 #define SENSING_PRESENCE_MOTION_WEIGHT 0.4f
 #define SENSING_PI 3.14159265358979323846f
@@ -524,9 +523,7 @@ bool sensing_pipeline_push(sensing_pipeline_t *pipeline, const sensing_csi_frame
                           SENSING_FAST_WINDOW,
                           pipeline->fast_count,
                           pipeline->fast_next);
-    const float impact =
-        fmaxf(distance_peak / SENSING_IMPACT_DISTANCE_SCALE,
-              phase_peak / SENSING_IMPACT_PHASE_SCALE);
+    const float impact = distance_peak / SENSING_IMPACT_DISTANCE_SCALE;
     sensing_ring_push(pipeline->medium_distance,
                       SENSING_MEDIUM_WINDOW,
                       &pipeline->medium_count,

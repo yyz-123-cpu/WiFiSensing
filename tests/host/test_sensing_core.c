@@ -85,6 +85,19 @@ static void sensing_pipeline_set_first_phase(sensing_csi_frame_t *frame,
     frame->csi[offset + 1] = real;
 }
 
+static void sensing_pipeline_set_selected_phase(sensing_csi_frame_t *frame,
+                                                const sensing_calibration_t *calibration,
+                                                int8_t imaginary,
+                                                int8_t real)
+{
+    for (size_t index = 0; index < calibration->count; index++) {
+        const size_t offset = calibration->indices[index] * 2;
+
+        frame->csi[offset] = imaginary;
+        frame->csi[offset + 1] = real;
+    }
+}
+
 static void assert_feature_scores_are_bounded(const sensing_feature_t *feature)
 {
     TEST_ASSERT_TRUE(isfinite(feature->quality_score));
@@ -462,6 +475,28 @@ static void test_pipeline_phase_unwrap_avoids_boundary_spike(void)
     TEST_ASSERT_TRUE(jump.phase_acceleration_peak > crossing.phase_acceleration_peak + 0.8f);
 }
 
+static void test_pipeline_common_phase_rotation_does_not_trigger_impact(void)
+{
+    sensing_pipeline_t pipeline;
+    sensing_calibration_t calibration = sensing_pipeline_calibration();
+    sensing_feature_t feature;
+
+    TEST_ASSERT_TRUE(sensing_pipeline_init(&pipeline, &calibration));
+    for (uint32_t sequence = 1; sequence <= SENSING_FAST_WINDOW; sequence++) {
+        sensing_csi_frame_t frame = sensing_pipeline_frame(sequence, 50);
+
+        sensing_pipeline_set_selected_phase(&frame,
+                                            &calibration,
+                                            sequence % 2 == 0 ? 50 : 0,
+                                            sequence % 2 == 0 ? 0 : 50);
+        TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &frame));
+    }
+
+    TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&pipeline, &feature));
+    TEST_ASSERT_TRUE(feature.phase_acceleration_peak > 1.5f);
+    TEST_ASSERT_TRUE(feature.impact_score < 0.2f);
+}
+
 static void test_pipeline_rejects_frame_missing_selected_subcarriers(void)
 {
     sensing_pipeline_t pipeline;
@@ -534,6 +569,7 @@ int main(void)
     test_pipeline_single_impact_is_retained_within_fast_window();
     test_pipeline_invalid_push_only_lowers_quality();
     test_pipeline_phase_unwrap_avoids_boundary_spike();
+    test_pipeline_common_phase_rotation_does_not_trigger_impact();
     test_pipeline_rejects_frame_missing_selected_subcarriers();
 
     return test_finish();
