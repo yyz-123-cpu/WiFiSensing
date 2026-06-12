@@ -1,9 +1,12 @@
 #include "csi_receiver.h"
 #include "esp_err.h"
 #include "esp_wifi.h"
+#include "fall_detector.h"
+#include "feature_ingress.h"
 #include "feature_protocol.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "fusion_core.h"
 #include "radio_link.h"
 #include "sensing_core.h"
 
@@ -11,17 +14,21 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #define SENSING_HEALTH_PERIOD_MS 1000U
 #define SENSING_PROBE_MAGIC UINT16_C(0x5343)
 #define SENSING_PROBE_VERSION UINT8_C(1)
 #define SENSING_PROBE_TYPE UINT8_C(1)
 #define SENSING_RECEIVER_DRAIN_BATCH 8U
+#define SENSING_COORDINATOR_DRAIN_BATCH 8U
+#define SENSING_FUSION_REPORT_HZ 10U
 
 _Static_assert(CONFIG_SENSING_TARGET_PPS > 0, "target sensing PPS must be nonzero");
 _Static_assert(CONFIG_SENSING_FEATURE_REPORT_HZ > 0, "feature report rate must be nonzero");
 _Static_assert(CONFIG_SENSING_CALIBRATION_SECONDS > 0, "calibration duration must be nonzero");
 _Static_assert(CONFIG_SENSING_MIN_CALIBRATION_PPS > 0, "calibration PPS must be nonzero");
+_Static_assert(SENSING_FUSION_REPORT_HZ > 0, "fusion report rate must be nonzero");
 
 #if CONFIG_SENSING_ROLE_COORDINATOR
 typedef struct {
@@ -34,6 +41,18 @@ typedef struct {
 
 _Static_assert(sizeof(sensing_probe_v1_t) == 12U, "sensing probe v1 layout changed");
 _Static_assert(sizeof(sensing_probe_v1_t) <= 64U, "sensing probe must remain compact");
+
+typedef struct {
+    feature_ingress_queue_t ingress;
+    fusion_core_t fusion;
+    fall_detector_t fall_detector;
+    uint8_t expected_macs[FUSION_NODE_COUNT][RADIO_LINK_MAC_LENGTH];
+    bool expected_mac_configured[FUSION_NODE_COUNT];
+    uint32_t decode_errors;
+    uint32_t rejected_features;
+} coordinator_runtime_t;
+
+static coordinator_runtime_t coordinator_runtime;
 #endif
 
 #if CONFIG_SENSING_ROLE_RECEIVER
@@ -68,15 +87,148 @@ static uint32_t sensing_ticks_to_ms(TickType_t ticks)
     return (uint32_t)(((uint64_t)ticks * UINT64_C(1000)) / configTICK_RATE_HZ);
 }
 
+static void coordinator_receive_feature(const uint8_t source_mac[RADIO_LINK_MAC_LENGTH],
+                                        const uint8_t *data,
+                                        size_t length,
+                                        void *context)
+{
+    coordinator_runtime_t *runtime = (coordinator_runtime_t *)context;
+
+    if (runtime == NULL || source_mac == NULL || data == NULL ||
+        length == 0U || length > FEATURE_INGRESS_MAX_PACKET_SIZE) {
+        return;
+    }
+
+    feature_ingress_frame_t frame = {
+        .length = (uint8_t)length,
+        .received_ms = sensing_ticks_to_ms(xTaskGetTickCount()),
+    };
+    memcpy(frame.source_mac, source_mac, sizeof(frame.source_mac));
+    memcpy(frame.payload, data, length);
+    feature_ingress_queue_push_drop_oldest(&runtime->ingress, &frame);
+}
+
+static void coordinator_runtime_init(coordinator_runtime_t *runtime)
+{
+    static const char *const configured_macs[FUSION_NODE_COUNT] = {
+        CONFIG_SENSING_RECEIVER_1_MAC,
+        CONFIG_SENSING_RECEIVER_2_MAC,
+        CONFIG_SENSING_RECEIVER_3_MAC,
+    };
+
+    feature_ingress_queue_init(&runtime->ingress);
+    fusion_core_init(&runtime->fusion);
+    fall_detector_init(&runtime->fall_detector);
+    for (size_t index = 0; index < FUSION_NODE_COUNT; index++) {
+        runtime->expected_mac_configured[index] =
+            radio_link_parse_unicast_mac(configured_macs[index],
+                                         runtime->expected_macs[index]);
+    }
+}
+
+static bool coordinator_source_matches_node(const coordinator_runtime_t *runtime,
+                                            uint8_t node_id,
+                                            const uint8_t source_mac[RADIO_LINK_MAC_LENGTH])
+{
+    if (node_id == 0U || node_id > FUSION_NODE_COUNT) {
+        return false;
+    }
+
+    const size_t index = node_id - 1U;
+    return runtime->expected_mac_configured[index] &&
+           memcmp(runtime->expected_macs[index],
+                  source_mac,
+                  RADIO_LINK_MAC_LENGTH) == 0;
+}
+
+static void coordinator_runtime_drain(coordinator_runtime_t *runtime)
+{
+    feature_ingress_frame_t frame;
+
+    for (size_t drained = 0;
+         drained < SENSING_COORDINATOR_DRAIN_BATCH &&
+         feature_ingress_queue_pop(&runtime->ingress, &frame);
+         drained++) {
+        uint8_t node_id;
+        sensing_feature_t feature;
+
+        if (feature_protocol_decode(frame.payload,
+                                    frame.length,
+                                    &node_id,
+                                    &feature) != FEATURE_PROTOCOL_OK) {
+            runtime->decode_errors++;
+            continue;
+        }
+        if (!coordinator_source_matches_node(runtime, node_id, frame.source_mac) ||
+            !fusion_core_push(&runtime->fusion,
+                              node_id,
+                              &feature,
+                              frame.received_ms)) {
+            runtime->rejected_features++;
+        }
+    }
+}
+
+static const char *coordinator_fall_state_name(fall_state_t state)
+{
+    switch (state) {
+    case FALL_STATE_NORMAL:
+        return "NORMAL";
+    case FALL_STATE_IMPACT_CANDIDATE:
+        return "IMPACT_CANDIDATE";
+    case FALL_STATE_POST_IMPACT_VERIFY:
+        return "POST_IMPACT_VERIFY";
+    case FALL_STATE_FALL_SUSPECTED:
+        return "FALL_SUSPECTED";
+    }
+    return "NORMAL";
+}
+
+static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
+                                              uint32_t now_ms)
+{
+    fusion_snapshot_t snapshot;
+
+    fusion_core_snapshot(&runtime->fusion, now_ms, &snapshot);
+    const fall_observation_t observation = {
+        .motion = snapshot.motion,
+        .presence = snapshot.presence,
+        .impact_nodes = snapshot.impact_nodes,
+        .active_nodes = snapshot.active_nodes,
+        .degraded = snapshot.degraded,
+    };
+    const fall_state_t state =
+        fall_detector_update(&runtime->fall_detector, &observation, now_ms);
+
+    printf("FUSION,motion=%.2f,presence=%.2f,impact=%.2f,active=%u,stale=%u"
+           ",offline=%u,impact_nodes=%u,degraded=%u,state=%s\n",
+           (double)snapshot.motion,
+           (double)snapshot.presence,
+           (double)snapshot.impact,
+           snapshot.active_nodes,
+           snapshot.stale_nodes,
+           snapshot.offline_nodes,
+           snapshot.impact_nodes,
+           snapshot.degraded ? 1U : 0U,
+           coordinator_fall_state_name(state));
+}
+
 static void coordinator_runtime_run(void)
 {
     const TickType_t send_period = sensing_period_ticks(CONFIG_SENSING_TARGET_PPS);
     const TickType_t health_period = pdMS_TO_TICKS(SENSING_HEALTH_PERIOD_MS);
+    const TickType_t fusion_period = sensing_period_ticks(SENSING_FUSION_REPORT_HZ);
     TickType_t last_wake = xTaskGetTickCount();
     TickType_t last_health = last_wake;
+    TickType_t last_fusion = last_wake;
     uint32_t sequence = 0;
     uint32_t attempts_since_health = 0;
     uint32_t send_failures = 0;
+    coordinator_runtime_t *runtime = &coordinator_runtime;
+
+    coordinator_runtime_init(runtime);
+    ESP_ERROR_CHECK(radio_link_register_receive_callback(coordinator_receive_feature,
+                                                         runtime));
 
     for (;;) {
         sensing_probe_v1_t probe = {
@@ -94,10 +246,20 @@ static void coordinator_runtime_run(void)
         }
 
         const TickType_t now = xTaskGetTickCount();
+        coordinator_runtime_drain(runtime);
+        if (now - last_fusion >= fusion_period) {
+            coordinator_runtime_report_fusion(runtime, sensing_ticks_to_ms(now));
+            last_fusion = now;
+        }
         if (now - last_health >= health_period) {
-            printf("HEALTH,role=coordinator,tx_pps=%" PRIu32 ",send_failures=%" PRIu32 "\n",
+            printf("HEALTH,role=coordinator,tx_pps=%" PRIu32
+                   ",send_failures=%" PRIu32 ",ingress_overflows=%" PRIu32
+                   ",decode_errors=%" PRIu32 ",rejected_features=%" PRIu32 "\n",
                    attempts_since_health,
-                   send_failures);
+                   send_failures,
+                   feature_ingress_queue_overflows(&runtime->ingress),
+                   runtime->decode_errors,
+                   runtime->rejected_features);
             attempts_since_health = 0;
             last_health = now;
         }
@@ -258,7 +420,10 @@ static void receiver_runtime_run(void)
     receiver_runtime_t *runtime = &receiver_runtime;
 
     runtime->last_health = xTaskGetTickCount();
-    runtime->last_feature_report = runtime->last_health;
+    const TickType_t feature_slot_offset =
+        (feature_period * (CONFIG_SENSING_NODE_ID - 1U)) / FUSION_NODE_COUNT;
+    runtime->last_feature_report =
+        runtime->last_health - feature_period + feature_slot_offset;
     receiver_runtime_restart_calibration(runtime, runtime->last_health);
 
     for (;;) {

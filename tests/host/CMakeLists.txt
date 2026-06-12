@@ -42,3 +42,39 @@ target_include_directories(test_csi_receiver PRIVATE
 )
 
 add_test(NAME csi_receiver COMMAND test_csi_receiver)
+
+add_executable(test_fusion_core
+    test_fusion_core.c
+    ../../firmware/components/fusion_core/fusion_core.c
+)
+
+target_include_directories(test_fusion_core PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/fusion_core/include"
+    "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/sensing_core/include"
+)
+
+target_link_libraries(test_fusion_core PRIVATE m)
+
+add_test(NAME fusion_core COMMAND test_fusion_core)
+
+add_executable(test_feature_ingress
+    test_feature_ingress.c
+    ../../firmware/components/feature_ingress/feature_ingress.c
+)
+
+target_include_directories(test_feature_ingress PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/feature_ingress/include"
+)
+
+add_test(NAME feature_ingress COMMAND test_feature_ingress)
+
+add_executable(test_fall_detector
+    test_fall_detector.c
+    ../../firmware/components/fall_detector/fall_detector.c
+)
+
+target_include_directories(test_fall_detector PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/fall_detector/include"
+)
+
+add_test(NAME fall_detector COMMAND test_fall_detector)

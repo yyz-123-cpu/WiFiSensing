@@ -22,6 +22,9 @@ typedef struct {
     bool wifi_started;
     bool esp_now_initialized;
     bool peer_added;
+    bool receive_callback_registered;
+    radio_link_receive_callback_t receive_callback;
+    void *receive_context;
 } radio_link_context_t;
 
 static const uint8_t radio_link_broadcast_mac[RADIO_LINK_MAC_LENGTH] = {
@@ -43,7 +46,8 @@ static int radio_link_hex_value(char value)
     return -1;
 }
 
-static bool radio_link_parse_mac(const char *text, uint8_t mac[RADIO_LINK_MAC_LENGTH])
+bool radio_link_parse_unicast_mac(const char *text,
+                                  uint8_t mac[RADIO_LINK_MAC_LENGTH])
 {
     bool any_nonzero = false;
 
@@ -69,6 +73,9 @@ static bool radio_link_parse_mac(const char *text, uint8_t mac[RADIO_LINK_MAC_LE
 
 static void radio_link_cleanup(void)
 {
+    if (radio_link_context.receive_callback_registered) {
+        (void)esp_now_unregister_recv_cb();
+    }
     if (radio_link_context.peer_added) {
         (void)esp_now_del_peer(radio_link_context.peer_mac);
     }
@@ -135,6 +142,21 @@ static esp_err_t radio_link_add_role_peer(uint8_t channel)
     return esp_now_set_peer_rate_config(peer.peer_addr, &rate_config);
 }
 
+static void radio_link_receive_bridge(const esp_now_recv_info_t *info,
+                                      const uint8_t *data,
+                                      int data_length)
+{
+    if (radio_link_context.receive_callback == NULL || info == NULL ||
+        info->src_addr == NULL || data == NULL || data_length <= 0) {
+        return;
+    }
+
+    radio_link_context.receive_callback(info->src_addr,
+                                        data,
+                                        (size_t)data_length,
+                                        radio_link_context.receive_context);
+}
+
 esp_err_t radio_link_init(radio_link_role_t role,
                           uint8_t channel,
                           const char *coordinator_mac)
@@ -146,7 +168,8 @@ esp_err_t radio_link_init(radio_link_role_t role,
     }
     if ((role != RADIO_LINK_ROLE_COORDINATOR && role != RADIO_LINK_ROLE_RECEIVER) ||
         channel == 0U || channel > 11U ||
-        !radio_link_parse_mac(coordinator_mac, radio_link_context.coordinator_mac)) {
+        !radio_link_parse_unicast_mac(coordinator_mac,
+                                      radio_link_context.coordinator_mac)) {
         memset(&radio_link_context, 0, sizeof(radio_link_context));
         return ESP_ERR_INVALID_ARG;
     }
@@ -230,6 +253,30 @@ esp_err_t radio_link_init(radio_link_role_t role,
 fail:
     radio_link_cleanup();
     return result;
+}
+
+esp_err_t radio_link_register_receive_callback(radio_link_receive_callback_t callback,
+                                               void *context)
+{
+    if (callback == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!radio_link_context.initialized ||
+        radio_link_context.role != RADIO_LINK_ROLE_COORDINATOR ||
+        radio_link_context.receive_callback_registered) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    radio_link_context.receive_callback = callback;
+    radio_link_context.receive_context = context;
+    const esp_err_t result = esp_now_register_recv_cb(radio_link_receive_bridge);
+    if (result != ESP_OK) {
+        radio_link_context.receive_callback = NULL;
+        radio_link_context.receive_context = NULL;
+        return result;
+    }
+    radio_link_context.receive_callback_registered = true;
+    return ESP_OK;
 }
 
 esp_err_t radio_link_get_coordinator_mac(uint8_t mac[RADIO_LINK_MAC_LENGTH])

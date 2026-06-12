@@ -40,6 +40,27 @@ menu "WiFi sensing"
             as its station MAC and the receiver uses it for CSI filtering and
             ESP-NOW feature reports.
 
+    config SENSING_RECEIVER_1_MAC
+        string "Receiver node 1 station MAC"
+        default "00:00:00:00:00:00"
+        help
+            Factory station MAC bound to receiver node ID 1. Zero means the
+            node is not yet configured and its feature reports are rejected.
+
+    config SENSING_RECEIVER_2_MAC
+        string "Receiver node 2 station MAC"
+        default "00:00:00:00:00:00"
+        help
+            Factory station MAC bound to receiver node ID 2. Zero means the
+            node is not yet configured and its feature reports are rejected.
+
+    config SENSING_RECEIVER_3_MAC
+        string "Receiver node 3 station MAC"
+        default "00:00:00:00:00:00"
+        help
+            Factory station MAC bound to receiver node ID 3. Zero means the
+            node is not yet configured and its feature reports are rejected.
+
     config SENSING_TARGET_PPS
         int "Target sensing packets per second"
         range 1 100
