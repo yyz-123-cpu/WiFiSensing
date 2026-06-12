@@ -58,12 +58,23 @@ typedef struct {
 } sensing_feature_t;
 
 typedef struct {
+    float distance_peak;
+    float common_mode_peak;
+    float spatial_residual_peak;
+} sensing_diagnostic_t;
+
+typedef struct {
     sensing_calibration_t calibration;
     sensing_feature_t feature;
+    sensing_diagnostic_t diagnostic;
     float fast_distance[SENSING_FAST_WINDOW];
     float fast_phase_acceleration[SENSING_FAST_WINDOW];
+    float fast_common_mode[SENSING_FAST_WINDOW];
+    float fast_spatial_residual[SENSING_FAST_WINDOW];
     float medium_distance[SENSING_MEDIUM_WINDOW];
     float latest_spatial_cv;
+    float latest_common_mode;
+    float latest_spatial_residual;
     uint64_t total_pushes;
     uint64_t valid_pushes;
     size_t fast_count;
@@ -97,5 +108,7 @@ bool sensing_pipeline_init(sensing_pipeline_t *pipeline,
                            const sensing_calibration_t *calibration);
 bool sensing_pipeline_push(sensing_pipeline_t *pipeline, const sensing_csi_frame_t *frame);
 bool sensing_pipeline_get_feature(const sensing_pipeline_t *pipeline, sensing_feature_t *feature);
+bool sensing_pipeline_get_diagnostic(const sensing_pipeline_t *pipeline,
+                                     sensing_diagnostic_t *diagnostic);
 
 #endif

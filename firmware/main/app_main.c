@@ -198,9 +198,13 @@ static bool receiver_runtime_get_feature(receiver_runtime_t *runtime,
 static void receiver_runtime_report_feature(receiver_runtime_t *runtime, TickType_t now)
 {
     sensing_feature_t feature;
+    sensing_diagnostic_t diagnostic;
     uint8_t packet[FEATURE_PROTOCOL_V1_PACKET_SIZE];
 
     if (!runtime->feature_pending || !receiver_runtime_get_feature(runtime, now, &feature)) {
+        return;
+    }
+    if (!sensing_pipeline_get_diagnostic(&runtime->pipeline, &diagnostic)) {
         return;
     }
     if (feature_protocol_encode(CONFIG_SENSING_NODE_ID, &feature, packet, sizeof(packet)) ==
@@ -208,13 +212,18 @@ static void receiver_runtime_report_feature(receiver_runtime_t *runtime, TickTyp
         (void)radio_link_send_coordinator(packet, sizeof(packet));
     }
 
-    printf("FEATURE,node=%d,motion=%.2f,presence=%.2f,impact=%.2f,baseline=%.2f,phase=%.2f\n",
+    printf("FEATURE,node=%d,motion=%.2f,presence=%.2f,impact=%.2f,baseline=%.2f,phase=%.2f"
+           ",dist_peak=%.2f,common_peak=%.2f,spatial_peak=%.2f,rssi_delta=%.2f\n",
            CONFIG_SENSING_NODE_ID,
            (double)feature.motion_score,
            (double)feature.presence_score,
            (double)feature.impact_score,
            (double)feature.baseline_distance,
-           (double)feature.phase_acceleration_peak);
+           (double)feature.phase_acceleration_peak,
+           (double)diagnostic.distance_peak,
+           (double)diagnostic.common_mode_peak,
+           (double)diagnostic.spatial_residual_peak,
+           (double)feature.rssi_delta);
     runtime->feature_pending = false;
 }
 

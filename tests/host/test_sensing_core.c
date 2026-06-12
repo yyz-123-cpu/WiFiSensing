@@ -98,6 +98,21 @@ static void sensing_pipeline_set_selected_phase(sensing_csi_frame_t *frame,
     }
 }
 
+static void sensing_pipeline_set_selected_amplitude_range(
+    sensing_csi_frame_t *frame,
+    const sensing_calibration_t *calibration,
+    size_t first,
+    size_t count,
+    int8_t amplitude)
+{
+    for (size_t index = first; index < first + count; index++) {
+        const size_t offset = calibration->indices[index] * 2;
+
+        frame->csi[offset] = 0;
+        frame->csi[offset + 1] = amplitude;
+    }
+}
+
 static void assert_feature_scores_are_bounded(const sensing_feature_t *feature)
 {
     TEST_ASSERT_TRUE(isfinite(feature->quality_score));
@@ -497,6 +512,43 @@ static void test_pipeline_common_phase_rotation_does_not_trigger_impact(void)
     TEST_ASSERT_TRUE(feature.impact_score < 0.2f);
 }
 
+static void test_pipeline_diagnostic_separates_common_and_spatial_changes(void)
+{
+    sensing_pipeline_t common_pipeline;
+    sensing_pipeline_t spatial_pipeline;
+    sensing_calibration_t calibration = sensing_pipeline_calibration();
+    sensing_diagnostic_t common;
+    sensing_diagnostic_t spatial;
+
+    TEST_ASSERT_TRUE(sensing_pipeline_init(&common_pipeline, &calibration));
+    TEST_ASSERT_TRUE(sensing_pipeline_init(&spatial_pipeline, &calibration));
+    for (uint32_t sequence = 1; sequence <= SENSING_FAST_WINDOW; sequence++) {
+        const int8_t common_amplitude = sequence == 2 ? 60 : (sequence == 3 ? 40 : 50);
+        sensing_csi_frame_t common_frame = sensing_pipeline_frame(sequence, common_amplitude);
+        sensing_csi_frame_t spatial_frame = sensing_pipeline_frame(sequence, 50);
+
+        if (sequence == 2) {
+            sensing_pipeline_set_selected_amplitude_range(
+                &spatial_frame,
+                &calibration,
+                SENSING_SELECTED_SUBCARRIERS / 2,
+                SENSING_SELECTED_SUBCARRIERS / 2,
+                60);
+        }
+        TEST_ASSERT_TRUE(sensing_pipeline_push(&common_pipeline, &common_frame));
+        TEST_ASSERT_TRUE(sensing_pipeline_push(&spatial_pipeline, &spatial_frame));
+    }
+
+    TEST_ASSERT_TRUE(sensing_pipeline_get_diagnostic(&common_pipeline, &common));
+    TEST_ASSERT_TRUE(sensing_pipeline_get_diagnostic(&spatial_pipeline, &spatial));
+    TEST_ASSERT_TRUE(common.common_mode_peak > 9.0f);
+    TEST_ASSERT_TRUE(common.spatial_residual_peak < 0.2f);
+    TEST_ASSERT_TRUE(spatial.spatial_residual_peak > 2.0f);
+    TEST_ASSERT_TRUE(spatial.common_mode_peak < common.common_mode_peak);
+    TEST_ASSERT_TRUE(common.distance_peak > 4.0f);
+    TEST_ASSERT_TRUE(spatial.distance_peak > 2.0f);
+}
+
 static void test_pipeline_rejects_frame_missing_selected_subcarriers(void)
 {
     sensing_pipeline_t pipeline;
@@ -570,6 +622,7 @@ int main(void)
     test_pipeline_invalid_push_only_lowers_quality();
     test_pipeline_phase_unwrap_avoids_boundary_spike();
     test_pipeline_common_phase_rotation_does_not_trigger_impact();
+    test_pipeline_diagnostic_separates_common_and_spatial_changes();
     test_pipeline_rejects_frame_missing_selected_subcarriers();
 
     return test_finish();

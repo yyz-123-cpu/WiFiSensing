@@ -307,6 +307,8 @@ static void sensing_ring_push(float *values,
 static float sensing_pipeline_raw_distance(sensing_pipeline_t *pipeline,
                                            const sensing_csi_frame_t *frame)
 {
+    float signed_z_scores[SENSING_SELECTED_SUBCARRIERS];
+    float sorted_z_scores[SENSING_SELECTED_SUBCARRIERS];
     float sum = 0.0f;
     float sum_squares = 0.0f;
 
@@ -314,12 +316,18 @@ static float sensing_pipeline_raw_distance(sensing_pipeline_t *pipeline,
         const size_t csi_index = pipeline->calibration.indices[index] * 2;
         const float amplitude = sensing_iq_amplitude(frame->csi[csi_index],
                                                      frame->csi[csi_index + 1]);
-        float z_score = fabsf((amplitude - pipeline->calibration.baseline_mean[index]) /
-                              pipeline->calibration.baseline_stddev[index]);
+        float signed_z_score =
+            (amplitude - pipeline->calibration.baseline_mean[index]) /
+            pipeline->calibration.baseline_stddev[index];
 
-        if (z_score > SENSING_Z_SCORE_CLIP) {
-            z_score = SENSING_Z_SCORE_CLIP;
+        if (signed_z_score > SENSING_Z_SCORE_CLIP) {
+            signed_z_score = SENSING_Z_SCORE_CLIP;
+        } else if (signed_z_score < -SENSING_Z_SCORE_CLIP) {
+            signed_z_score = -SENSING_Z_SCORE_CLIP;
         }
+        signed_z_scores[index] = signed_z_score;
+        sorted_z_scores[index] = signed_z_score;
+        const float z_score = fabsf(signed_z_score);
         sum += z_score;
         sum_squares += z_score * z_score;
     }
@@ -331,7 +339,21 @@ static float sensing_pipeline_raw_distance(sensing_pipeline_t *pipeline,
                                  ? sqrtf(variance) / mean
                                  : 0.0f;
 
+    sensing_sort_floats(sorted_z_scores, pipeline->calibration.count);
+    const size_t upper_middle = pipeline->calibration.count / 2;
+    const float common_mode =
+        pipeline->calibration.count % 2 == 0
+            ? (sorted_z_scores[upper_middle - 1] + sorted_z_scores[upper_middle]) * 0.5f
+            : sorted_z_scores[upper_middle];
+    float residual_sum = 0.0f;
+    for (size_t index = 0; index < pipeline->calibration.count; index++) {
+        residual_sum += fabsf(signed_z_scores[index] - common_mode);
+    }
+
     pipeline->latest_spatial_cv = isfinite(spatial_cv) ? spatial_cv : 0.0f;
+    pipeline->latest_common_mode = isfinite(common_mode) ? common_mode : 0.0f;
+    pipeline->latest_spatial_residual =
+        isfinite(residual_sum) ? residual_sum / count : 0.0f;
     return mean;
 }
 
@@ -509,6 +531,8 @@ bool sensing_pipeline_push(sensing_pipeline_t *pipeline, const sensing_csi_frame
 
     pipeline->fast_distance[pipeline->fast_next] = raw_distance;
     pipeline->fast_phase_acceleration[pipeline->fast_next] = phase_acceleration;
+    pipeline->fast_common_mode[pipeline->fast_next] = pipeline->latest_common_mode;
+    pipeline->fast_spatial_residual[pipeline->fast_next] = pipeline->latest_spatial_residual;
     pipeline->fast_next = (pipeline->fast_next + 1) % SENSING_FAST_WINDOW;
     if (pipeline->fast_count < SENSING_FAST_WINDOW) {
         pipeline->fast_count++;
@@ -523,6 +547,16 @@ bool sensing_pipeline_push(sensing_pipeline_t *pipeline, const sensing_csi_frame
                           SENSING_FAST_WINDOW,
                           pipeline->fast_count,
                           pipeline->fast_next);
+    const float common_mode_peak =
+        sensing_ring_adjacent_peak(pipeline->fast_common_mode,
+                                   SENSING_FAST_WINDOW,
+                                   pipeline->fast_count,
+                                   pipeline->fast_next);
+    const float spatial_residual_peak =
+        sensing_ring_adjacent_peak(pipeline->fast_spatial_residual,
+                                   SENSING_FAST_WINDOW,
+                                   pipeline->fast_count,
+                                   pipeline->fast_next);
     const float impact = distance_peak / SENSING_IMPACT_DISTANCE_SCALE;
     sensing_ring_push(pipeline->medium_distance,
                       SENSING_MEDIUM_WINDOW,
@@ -537,6 +571,9 @@ bool sensing_pipeline_push(sensing_pipeline_t *pipeline, const sensing_csi_frame
     pipeline->feature.baseline_distance = filtered_distance;
     pipeline->feature.phase_acceleration_peak = phase_peak;
     pipeline->feature.impact_score = sensing_clamp_score(impact);
+    pipeline->diagnostic.distance_peak = distance_peak;
+    pipeline->diagnostic.common_mode_peak = common_mode_peak;
+    pipeline->diagnostic.spatial_residual_peak = spatial_residual_peak;
     if (!pipeline->has_first_rssi) {
         pipeline->first_rssi = frame->rssi;
         pipeline->has_first_rssi = true;
@@ -553,5 +590,16 @@ bool sensing_pipeline_get_feature(const sensing_pipeline_t *pipeline, sensing_fe
     }
 
     *feature = pipeline->feature;
+    return true;
+}
+
+bool sensing_pipeline_get_diagnostic(const sensing_pipeline_t *pipeline,
+                                     sensing_diagnostic_t *diagnostic)
+{
+    if (pipeline == NULL || diagnostic == NULL || !pipeline->initialized) {
+        return false;
+    }
+
+    *diagnostic = pipeline->diagnostic;
     return true;
 }
