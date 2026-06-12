@@ -208,12 +208,13 @@ static void receiver_runtime_report_feature(receiver_runtime_t *runtime, TickTyp
         (void)radio_link_send_coordinator(packet, sizeof(packet));
     }
 
-    printf("FEATURE,node=%d,motion=%.2f,presence=%.2f,impact=%.2f,baseline=%.2f\n",
+    printf("FEATURE,node=%d,motion=%.2f,presence=%.2f,impact=%.2f,baseline=%.2f,phase=%.2f\n",
            CONFIG_SENSING_NODE_ID,
            (double)feature.motion_score,
            (double)feature.presence_score,
            (double)feature.impact_score,
-           (double)feature.baseline_distance);
+           (double)feature.baseline_distance,
+           (double)feature.phase_acceleration_peak);
     runtime->feature_pending = false;
 }
 
