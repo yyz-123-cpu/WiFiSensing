@@ -69,13 +69,13 @@ static void test_overflow_drops_oldest_and_push_never_fails(void)
     sensing_csi_frame_t popped = {0};
 
     csi_frame_queue_init(&queue);
-    for (uint32_t sequence = 1; sequence <= 5; sequence++) {
+    for (uint32_t sequence = 1; sequence <= CSI_FRAME_QUEUE_CAPACITY + 1U; sequence++) {
         const sensing_csi_frame_t frame = test_frame(sequence);
         csi_frame_queue_push_drop_oldest(&queue, &frame);
     }
 
     TEST_ASSERT_EQUAL_INT(1, csi_frame_queue_overflows(&queue));
-    for (uint32_t sequence = 2; sequence <= 5; sequence++) {
+    for (uint32_t sequence = 2; sequence <= CSI_FRAME_QUEUE_CAPACITY + 1U; sequence++) {
         TEST_ASSERT_TRUE(csi_frame_queue_pop(&queue, &popped));
         TEST_ASSERT_EQUAL_INT(sequence, popped.sequence);
     }
@@ -88,13 +88,32 @@ static void test_overflow_count_accumulates(void)
     sensing_csi_frame_t popped = {0};
 
     csi_frame_queue_init(&queue);
-    for (uint32_t sequence = 1; sequence <= 10; sequence++) {
+    for (uint32_t sequence = 1; sequence <= CSI_FRAME_QUEUE_CAPACITY + 6U; sequence++) {
         const sensing_csi_frame_t frame = test_frame(sequence);
         csi_frame_queue_push_drop_oldest(&queue, &frame);
     }
 
     TEST_ASSERT_EQUAL_INT(6, csi_frame_queue_overflows(&queue));
-    for (uint32_t sequence = 7; sequence <= 10; sequence++) {
+    for (uint32_t sequence = 7; sequence <= CSI_FRAME_QUEUE_CAPACITY + 6U; sequence++) {
+        TEST_ASSERT_TRUE(csi_frame_queue_pop(&queue, &popped));
+        TEST_ASSERT_EQUAL_INT(sequence, popped.sequence);
+    }
+    TEST_ASSERT_FALSE(csi_frame_queue_pop(&queue, &popped));
+}
+
+static void test_absorbs_sixteen_frame_scheduling_burst(void)
+{
+    csi_frame_queue_t queue;
+    sensing_csi_frame_t popped = {0};
+
+    csi_frame_queue_init(&queue);
+    for (uint32_t sequence = 1; sequence <= 16U; sequence++) {
+        const sensing_csi_frame_t frame = test_frame(sequence);
+        csi_frame_queue_push_drop_oldest(&queue, &frame);
+    }
+
+    TEST_ASSERT_EQUAL_INT(0, csi_frame_queue_overflows(&queue));
+    for (uint32_t sequence = 1; sequence <= 16U; sequence++) {
         TEST_ASSERT_TRUE(csi_frame_queue_pop(&queue, &popped));
         TEST_ASSERT_EQUAL_INT(sequence, popped.sequence);
     }
@@ -162,6 +181,7 @@ int main(void)
     test_fifo_without_overflow();
     test_overflow_drops_oldest_and_push_never_fails();
     test_overflow_count_accumulates();
+    test_absorbs_sixteen_frame_scheduling_burst();
     test_push_copies_complete_frame();
     test_counters_wrap_using_unsigned_difference();
     test_pop_does_not_spin_while_producer_reuses_oldest_slot();

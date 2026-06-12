@@ -7,7 +7,7 @@
 #include <stdatomic.h>
 #include <stdint.h>
 
-#define CSI_FRAME_QUEUE_CAPACITY 4U
+#define CSI_FRAME_QUEUE_CAPACITY 16U
 #define CSI_FRAME_QUEUE_FRAME_WORDS \
     ((sizeof(sensing_csi_frame_t) + sizeof(unsigned int) - 1U) / sizeof(unsigned int))
 
