@@ -92,11 +92,15 @@ suppression or reference-settling rule before the final demonstration build.
 
 Five-minute single-link acceptance: **PASS**
 
-Phase 1 overall completion: **PENDING**
+Phase 1 single-link engineering foundation: **COMPLETE**
 
-Remaining hardware evidence:
+Phase 1 repeatable impact target: **FAIL**
 
-- coordinator power-off and receiver no-stale-feature check.
+The failed impact target is a recorded algorithm limitation and a required
+input to the next multi-node suspected-fall phase. It does not invalidate the
+completed single-link transport, calibration, occupancy, health, and failure
+handling foundation, but it means the formal Phase 1 completion gate remains
+open.
 
 ## Repeatable Impact Experiments
 
@@ -129,3 +133,28 @@ Do not lower the impact threshold to force a pass. Reliable suspected-fall
 detection remains a multi-stage and multi-node task: spatially consistent
 impact evidence, followed by a stable occupied region and abnormal stillness.
 Use a mechanical action fixture for the final repeatability study.
+
+## Coordinator Power-Off Check
+
+- Coordinator capture: `captures/7ed448e-final-poweroff-com3.jsonl`
+- Coordinator raw log: `captures/7ed448e-final-poweroff-com3.log`
+- Receiver capture: `captures/7ed448e-final-poweroff-com4.jsonl`
+- Receiver raw log: `captures/7ed448e-final-poweroff-com4.log`
+- Pre-power-off average receiver CSI rate: 94.81 PPS.
+- First zero-CSI health record occurred 0.999 s after the last nonzero health
+  record.
+- Receiver reported zero CSI, loss 1.0, quality 0.0, and overflows 0 for 24 s.
+- Feature records after the first zero-CSI health record: 0.
+- Unexpected receiver restart/crash signatures: 0.
+- Result: **PASS**.
+
+## Phase 1 Decision
+
+Formal Phase 1 acceptance: **FAIL**
+
+Proceed with multi-receiver enabling work to resolve the open impact gate.
+Preserve the single-link baseline and do not tune impact thresholds lower. The
+next implementation must use multiple receiver nodes, a staged
+impact-then-stillness decision, and repeatable mechanical actions to address
+the recorded impact limitation. Re-run the formal Phase 1 completion gate
+after impact discrimination is demonstrated.

@@ -10,7 +10,7 @@
 
 - 分支：`codex/phase-1-single-link-csi`
 - 已确认设计：`docs/superpowers/specs/2026-06-06-wifi-sensing-safety-system-design.md`
-- 当前任务：Task 10 双板五分钟链路验收已通过；重复冲击指标未通过，完成 coordinator 断电检查后整理 Phase 1 结论
+- 当前任务：Phase 1 单链路工程基础已完成，但正式冲击门槛未通过；启动 Phase 2 多接收节点融合前置工作解决该门槛
 - COM3：coordinator，PCB 天线，factory MAC `dc:b4:d9:2b:dc:28`
 - COM4：receiver，PCB 天线，factory MAC `e0:72:a1:f3:bb:f4`
 - ESP-IDF 可用版本：`E:\software\Espressif\frameworks\esp-idf-v5.5.1`
@@ -50,6 +50,7 @@
 - 五分钟链路验收：标定后 360.99 s；coordinator 100 PPS、receiver 92.35 PPS、质量 0.997、丢包 0.0765、溢出 0、崩溃 0、特征 10 Hz。
 - 详细验收记录：`docs/bringup/phase-1-7ed448e-acceptance-report.md`
 - 重复冲击负结果：轻敲与空场不可分；水瓶侧倒与扶正不可分。不要降低阈值强行通过，留待多节点状态机与机械化动作夹具。
+- coordinator 断电检查通过：约 1 秒内 CSI 降为 0，loss 变为 1.0，持续 24 秒无陈旧 FEATURE、无溢出或崩溃。
 
 ## 执行规则
 
@@ -62,4 +63,4 @@
 
 ## 下一步
 
-严格协调用户完成最后的 coordinator 断电/no-stale-feature 检查。完成后记录 Phase 1 单链路基础通过、重复冲击指标未通过的诚实结论，再进入三接收节点融合阶段。
+基于 Phase 1 实测结果细化三接收节点融合计划。保留 `7ed448e` 作为单链路固件基线；不要降低 impact 阈值，疑似跌倒必须依赖多节点一致性、冲击后静止状态机和机械化动作夹具。解决后重新执行正式 Phase 1 完成门槛。

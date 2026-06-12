@@ -256,15 +256,20 @@ Before declaring Phase 1 complete, record successful results for:
 
 ## Acceptance Decision
 
-- [ ] Both role images were proven from generated configuration headers.
-- [ ] Each flashed port emitted its expected structured role.
-- [ ] Raw logs prove no unexpected restart or crash.
-- [ ] Receiver completed a valid 30-second calibration.
-- [ ] Five-minute link acceptance passed.
-- [ ] Empty, movement, impact, and coordinator-off checks were recorded.
-- [ ] JSONL capture and firmware commit were recorded.
-- [ ] All non-hardware completion gates passed.
+- [x] Both role images were proven from generated configuration headers.
+- [x] Each flashed port emitted its expected structured role.
+- [x] Raw logs prove no unexpected restart or crash.
+- [x] Receiver completed a valid 30-second calibration.
+- [x] Five-minute link acceptance passed.
+- [x] Empty, movement, impact, and coordinator-off checks were recorded.
+- [x] JSONL capture and firmware commit were recorded.
+- [x] All non-hardware completion gates passed.
 
-Final result: `PASS / FAIL`
+Final result: `FAIL`
 
 Failures and next action:
+
+- Repeatable single-link impact discrimination failed for both finger taps and
+  bottle tips. Do not lower the impact threshold to force a pass.
+- Proceed with multi-node fusion, staged impact-then-stillness logic, and a
+  repeatable mechanical action fixture, then re-run this completion gate.
