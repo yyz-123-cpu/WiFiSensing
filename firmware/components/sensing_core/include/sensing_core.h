@@ -33,6 +33,7 @@ typedef struct {
 typedef struct {
     uint32_t valid_frames;
     sensing_online_stats_t amplitude[SENSING_MAX_SUBCARRIERS];
+    sensing_online_stats_t rssi;
 } sensing_calibrator_t;
 
 typedef struct {
@@ -40,6 +41,7 @@ typedef struct {
     uint8_t indices[SENSING_SELECTED_SUBCARRIERS];
     float baseline_mean[SENSING_SELECTED_SUBCARRIERS];
     float baseline_stddev[SENSING_SELECTED_SUBCARRIERS];
+    float baseline_rssi;
 } sensing_calibration_t;
 
 typedef struct {
@@ -85,12 +87,18 @@ typedef struct {
     float previous_phase;
     float unwrapped_phase;
     float previous_phase_velocity;
-    int8_t first_rssi;
+    float filtered_rssi;
+    uint32_t occupancy_candidate_start_us;
+    uint32_t occupancy_last_timestamp_us;
     bool initialized;
     bool has_raw_distance;
     bool has_phase;
     bool has_phase_velocity;
-    bool has_first_rssi;
+    bool has_filtered_rssi;
+    bool static_occupied;
+    bool occupancy_candidate_active;
+    bool occupancy_candidate_state;
+    bool has_occupancy_timestamp;
 } sensing_pipeline_t;
 
 int sensing_core_api_version(void);

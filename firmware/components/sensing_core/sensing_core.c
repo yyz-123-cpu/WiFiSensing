@@ -13,6 +13,11 @@
 #define SENSING_IMPACT_SPATIAL_SCALE 1.5f
 #define SENSING_PRESENCE_RESIDUAL_WEIGHT 0.6f
 #define SENSING_PRESENCE_MOTION_WEIGHT 0.4f
+#define SENSING_RSSI_EMA_ALPHA 0.2f
+#define SENSING_OCCUPANCY_ENTER_DELTA 1.5f
+#define SENSING_OCCUPANCY_EXIT_DELTA 0.75f
+#define SENSING_OCCUPANCY_DEBOUNCE_US UINT32_C(800000)
+#define SENSING_OCCUPANCY_MAX_FRAME_GAP_US UINT32_C(500000)
 #define SENSING_PI 3.14159265358979323846f
 #define SENSING_TWO_PI (2.0f * SENSING_PI)
 
@@ -32,7 +37,7 @@ static void sensing_sort_floats(float *values, size_t length)
 
 int sensing_core_api_version(void)
 {
-    return 1;
+    return 2;
 }
 
 bool sensing_frame_is_valid(const sensing_csi_frame_t *frame)
@@ -135,6 +140,7 @@ bool sensing_calibrator_push(sensing_calibrator_t *calibrator, const sensing_csi
                            sensing_iq_amplitude(frame->csi[index * 2],
                                                 frame->csi[index * 2 + 1]));
     }
+    sensing_stats_push(&calibrator->rssi, (float)frame->rssi);
     calibrator->valid_frames++;
     return true;
 }
@@ -232,6 +238,7 @@ bool sensing_calibrator_finalize(const sensing_calibrator_t *calibrator,
         calibration->baseline_stddev[index] =
             stddev < SENSING_CALIBRATION_STDDEV_FLOOR ? SENSING_CALIBRATION_STDDEV_FLOOR : stddev;
     }
+    calibration->baseline_rssi = sensing_stats_mean(&calibrator->rssi);
     return true;
 }
 
@@ -246,6 +253,11 @@ static float sensing_clamp_score(float value)
 static bool sensing_pipeline_calibration_is_valid(const sensing_calibration_t *calibration)
 {
     if (calibration == NULL || calibration->count != SENSING_SELECTED_SUBCARRIERS) {
+        return false;
+    }
+    if (!isfinite(calibration->baseline_rssi) ||
+        calibration->baseline_rssi < -95.0f ||
+        calibration->baseline_rssi > -10.0f) {
         return false;
     }
 
@@ -491,9 +503,56 @@ static void sensing_pipeline_update_activity(sensing_pipeline_t *pipeline)
         sensing_clamp_score(mean / SENSING_PRESENCE_RESIDUAL_SCALE);
 
     pipeline->feature.motion_score = sensing_clamp_score(motion);
-    pipeline->feature.presence_score =
+    const float dynamic_presence =
         sensing_clamp_score(SENSING_PRESENCE_RESIDUAL_WEIGHT * residual_presence +
                             SENSING_PRESENCE_MOTION_WEIGHT * motion);
+
+    pipeline->feature.presence_score =
+        pipeline->static_occupied ? 1.0f : dynamic_presence;
+}
+
+static void sensing_pipeline_update_static_occupancy(sensing_pipeline_t *pipeline,
+                                                     const sensing_csi_frame_t *frame)
+{
+    const float rssi = (float)frame->rssi;
+
+    if (!pipeline->has_filtered_rssi) {
+        pipeline->filtered_rssi = rssi;
+        pipeline->has_filtered_rssi = true;
+    } else {
+        pipeline->filtered_rssi += SENSING_RSSI_EMA_ALPHA * (rssi - pipeline->filtered_rssi);
+    }
+    pipeline->feature.rssi_delta = pipeline->filtered_rssi - pipeline->calibration.baseline_rssi;
+
+    if (pipeline->has_occupancy_timestamp &&
+        frame->timestamp_us - pipeline->occupancy_last_timestamp_us >
+            SENSING_OCCUPANCY_MAX_FRAME_GAP_US) {
+        pipeline->occupancy_candidate_active = false;
+    }
+    pipeline->occupancy_last_timestamp_us = frame->timestamp_us;
+    pipeline->has_occupancy_timestamp = true;
+
+    const float absolute_delta = fabsf(pipeline->feature.rssi_delta);
+    const bool candidate_state =
+        pipeline->static_occupied ? !(absolute_delta <= SENSING_OCCUPANCY_EXIT_DELTA)
+                                  : absolute_delta >= SENSING_OCCUPANCY_ENTER_DELTA;
+
+    if (candidate_state == pipeline->static_occupied) {
+        pipeline->occupancy_candidate_active = false;
+        return;
+    }
+    if (!pipeline->occupancy_candidate_active ||
+        pipeline->occupancy_candidate_state != candidate_state) {
+        pipeline->occupancy_candidate_active = true;
+        pipeline->occupancy_candidate_state = candidate_state;
+        pipeline->occupancy_candidate_start_us = frame->timestamp_us;
+        return;
+    }
+    if (frame->timestamp_us - pipeline->occupancy_candidate_start_us >=
+        SENSING_OCCUPANCY_DEBOUNCE_US) {
+        pipeline->static_occupied = candidate_state;
+        pipeline->occupancy_candidate_active = false;
+    }
 }
 
 bool sensing_pipeline_init(sensing_pipeline_t *pipeline,
@@ -575,11 +634,7 @@ bool sensing_pipeline_push(sensing_pipeline_t *pipeline, const sensing_csi_frame
     pipeline->diagnostic.distance_peak = distance_peak;
     pipeline->diagnostic.common_mode_peak = common_mode_peak;
     pipeline->diagnostic.spatial_residual_peak = spatial_residual_peak;
-    if (!pipeline->has_first_rssi) {
-        pipeline->first_rssi = frame->rssi;
-        pipeline->has_first_rssi = true;
-    }
-    pipeline->feature.rssi_delta = (float)frame->rssi - (float)pipeline->first_rssi;
+    sensing_pipeline_update_static_occupancy(pipeline, frame);
     sensing_pipeline_update_activity(pipeline);
     return true;
 }
