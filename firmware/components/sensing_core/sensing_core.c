@@ -14,7 +14,8 @@
 #define SENSING_PRESENCE_RESIDUAL_WEIGHT 0.6f
 #define SENSING_PRESENCE_MOTION_WEIGHT 0.4f
 #define SENSING_RSSI_EMA_ALPHA 0.2f
-#define SENSING_OCCUPANCY_ENTER_DELTA 1.25f
+#define SENSING_OCCUPANCY_REFERENCE_ALPHA 0.0005f
+#define SENSING_OCCUPANCY_ENTER_DELTA 1.5f
 #define SENSING_OCCUPANCY_EXIT_DELTA 0.75f
 #define SENSING_OCCUPANCY_DEBOUNCE_US UINT32_C(500000)
 #define SENSING_OCCUPANCY_MAX_FRAME_GAP_US UINT32_C(500000)
@@ -522,7 +523,7 @@ static void sensing_pipeline_update_static_occupancy(sensing_pipeline_t *pipelin
     } else {
         pipeline->filtered_rssi += SENSING_RSSI_EMA_ALPHA * (rssi - pipeline->filtered_rssi);
     }
-    pipeline->feature.rssi_delta = pipeline->filtered_rssi - pipeline->calibration.baseline_rssi;
+    pipeline->feature.rssi_delta = pipeline->filtered_rssi - pipeline->occupancy_rssi_reference;
 
     if (pipeline->has_occupancy_timestamp &&
         frame->timestamp_us - pipeline->occupancy_last_timestamp_us >
@@ -539,6 +540,12 @@ static void sensing_pipeline_update_static_occupancy(sensing_pipeline_t *pipelin
 
     if (candidate_state == pipeline->static_occupied) {
         pipeline->occupancy_candidate_active = false;
+        if (!pipeline->static_occupied) {
+            pipeline->occupancy_rssi_reference +=
+                SENSING_OCCUPANCY_REFERENCE_ALPHA * pipeline->feature.rssi_delta;
+            pipeline->feature.rssi_delta =
+                pipeline->filtered_rssi - pipeline->occupancy_rssi_reference;
+        }
         return;
     }
     if (!pipeline->occupancy_candidate_active ||
@@ -567,6 +574,7 @@ bool sensing_pipeline_init(sensing_pipeline_t *pipeline,
     }
 
     pipeline->calibration = *calibration;
+    pipeline->occupancy_rssi_reference = calibration->baseline_rssi;
     pipeline->initialized = true;
     return true;
 }

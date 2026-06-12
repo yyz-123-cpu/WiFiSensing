@@ -88,6 +88,7 @@ typedef struct {
     float unwrapped_phase;
     float previous_phase_velocity;
     float filtered_rssi;
+    float occupancy_rssi_reference;
     uint32_t occupancy_candidate_start_us;
     uint32_t occupancy_last_timestamp_us;
     bool initialized;
