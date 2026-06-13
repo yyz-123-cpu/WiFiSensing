@@ -38,6 +38,11 @@ incrementally rebuilt and verified from source commit `44622fc`.
 
 ## Stage A: Two-Board Feature-Uplink Proof
 
+Status: **PASS** on 2026-06-13.
+
+Evidence and measured results:
+`docs/bringup/phase-2a-stage-a-uplink-report.md`
+
 Use the currently identified boards without moving them:
 
 - COM3: coordinator
