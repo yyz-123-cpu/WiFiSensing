@@ -82,6 +82,17 @@
   directories. Their sizes and SHA-256 hashes are recorded in
   `docs/bringup/phase-2a-four-board-checklist.md`.
 - Phase 2A Stage B board identification and static identity binding: PASS.
+- COM3, COM5, and COM8 were flashed successfully; COM4 retained its verified
+  receiver-node-1 image.
+- Three-node 90-second transport smoke proof: PASS.
+  - 901/901 fusion reports had `active=3`, `stale=0`, `offline=0`,
+    `degraded=0`.
+  - All receiver feature streams were approximately 10 Hz and receiver CSI
+    minima were 87, 89, and 86 PPS.
+  - All transport error and overflow counters remained zero.
+  - Three unprompted impact-candidate runs occurred; two entered
+    `POST_IMPACT_VERIFY`, but `FALL_SUSPECTED` remained zero.
+  - Detailed evidence: `docs/bringup/phase-2a-three-node-smoke-report.md`
 - Phase 2A Stage A two-board feature-uplink proof: PASS.
   - 75-second passive capture produced 751 node-1 features and 751 fusion
     reports, approximately 10.0 Hz each.
@@ -89,6 +100,7 @@
   - Coordinator send failures, ingress overflows, decode errors, and rejected
     features were all 0.
   - Detailed evidence: `docs/bringup/phase-2a-stage-a-uplink-report.md`
-- Next physical action after rebuilding: flash COM3 coordinator, COM5 receiver
-  node 2, and COM8 receiver node 3. COM4 already runs receiver node 1. Wait
-  for explicit operator readiness before flashing.
+- Next physical action: arrange and freeze the final desktop scene, assign
+  receiver nodes 1/2/3 to bed/activity/door regions, and record coordinates
+  and antenna orientations. Wait for explicit operator readiness before
+  requesting the placement.

@@ -95,6 +95,14 @@ accept unconfigured or dynamically claimed node identities.
 
 ## Stage C: Flash And Place Four Boards
 
+Flash status: **PASS** on 2026-06-13.
+
+Three-node transport smoke evidence:
+`docs/bringup/phase-2a-three-node-smoke-report.md`
+
+Placement status: pending final desktop coordinates, region labels, and
+antenna orientations.
+
 Flash exactly one role to each recorded port:
 
 | Role | Defaults file |
