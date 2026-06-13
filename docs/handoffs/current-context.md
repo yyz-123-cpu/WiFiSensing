@@ -66,7 +66,7 @@
 基于 Phase 1 实测结果细化三接收节点融合计划。保留 `7ed448e` 作为单链路固件基线；不要降低 impact 阈值，疑似跌倒必须依赖多节点一致性、冲击后静止状态机和机械化动作夹具。解决后重新执行正式 Phase 1 完成门槛。
 # Phase 2A Current Checkpoint
 
-- Current source commit before the Stage A evidence update: `44622fc`
+- Current source commit: `dec9749`
 - Plan: `docs/superpowers/plans/2026-06-12-phase-2a-multi-node-fusion.md`
 - Hardware checklist: `docs/bringup/phase-2a-four-board-checklist.md`
 - COM3 remains coordinator; COM4 remains receiver node 1.
@@ -78,6 +78,10 @@
   MACs to node IDs 1, 2, and 3.
 - Host CTest ordinary/strict: 6/6. Python: 25/25.
 - ESP-IDF v5.5.1 coordinator and receiver1/2/3 isolated builds: PASS.
+- Final four-board images were built in isolated `build-*-dec9749`
+  directories. Their sizes and SHA-256 hashes are recorded in
+  `docs/bringup/phase-2a-four-board-checklist.md`.
+- Phase 2A Stage B board identification and static identity binding: PASS.
 - Phase 2A Stage A two-board feature-uplink proof: PASS.
   - 75-second passive capture produced 751 node-1 features and 751 fusion
     reports, approximately 10.0 Hz each.

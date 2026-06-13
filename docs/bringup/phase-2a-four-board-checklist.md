@@ -17,7 +17,7 @@ Never infer that a board was moved, reset, disconnected, or acted upon.
 
 ## Verified Build Record
 
-- Source commit: `44622fc`
+- Source commit: `dec9749`
 - ESP-IDF: v5.5.1
 - Fixed channel: 6
 - Coordinator station MAC: `02:00:00:00:00:01`
@@ -27,15 +27,16 @@ Never infer that a board was moved, reset, disconnected, or acted upon.
 
 | Image | Build directory | Size | SHA-256 |
 | --- | --- | ---: | --- |
-| Coordinator | `C:\codex-wifi-idf-build\firmware\build-coordinator-79678c7` | 772864 | `71DF437000DEB509EC75AF7D7BCF9C81C088FE0997651C0034AA4C3F56996E77` |
-| Receiver 1 | `C:\codex-wifi-idf-build\firmware\build-receiver1-79678c7` | 778656 | `60B5C890FE9121E6722E184AD67C24DF31413B75E0FEB9360BFE508F0E782EF3` |
-| Receiver 2 | `C:\codex-wifi-idf-build\firmware\build-receiver2-79678c7` | 778672 | `4855A1B05B07C2FC33517F0268A6585A68498CC3673802CA8506583F1666AA69` |
-| Receiver 3 | `C:\codex-wifi-idf-build\firmware\build-receiver3-79678c7` | 778672 | `C00CC27823CB616202CD114A1DF050BAD84B49734458D6164E6D4ED07B903527` |
+| Coordinator | `C:\codex-wifi-idf-build\firmware\build-coordinator-dec9749` | 772880 | `9265309B15CB06BDF4C16CEAAAFFD829B75E7B266F4262E322A84C68110B8BE1` |
+| Receiver 1 | `C:\codex-wifi-idf-build\firmware\build-receiver1-dec9749` | 778656 | `48A1BBCFCCD8B2EA99A2AD08ACE0D10CCF707376E2EC3DCF7C270A05DF30634C` |
+| Receiver 2 | `C:\codex-wifi-idf-build\firmware\build-receiver2-dec9749` | 778672 | `5F79091CE0353FC1A3B3CD39390D8114A14BE770B102A5211F9EF61D19E4B517` |
+| Receiver 3 | `C:\codex-wifi-idf-build\firmware\build-receiver3-dec9749` | 778672 | `6F9309AACED05648B39FFCA7C9D731E03FE09896FB0B6DFC7DBBF43C9CB1D58A` |
 
 Generated configurations were verified to contain one coordinator role and
 three receiver roles with unique node IDs 1, 2, and 3.
-The build directories retain their initial `79678c7` names but were
-incrementally rebuilt and verified from source commit `44622fc`.
+All four images were built in new isolated directories from source commit
+`dec9749`. The generated coordinator configuration binds all three identified
+factory MACs, and receiver configurations select unique node IDs 1, 2, and 3.
 
 ## Stage A: Two-Board Feature-Uplink Proof
 
@@ -67,6 +68,9 @@ count means the configured node-1 MAC binding or packet ordering must be
 investigated before connecting more boards.
 
 ## Stage B: Identify The Remaining Boards
+
+Status: **PASS** on 2026-06-13. All four ports and factory MACs are recorded,
+and the coordinator image has been rebuilt with static node-ID bindings.
 
 Connect only one unidentified board at a time so port and MAC cannot be
 confused. Record:
