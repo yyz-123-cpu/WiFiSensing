@@ -1,4 +1,5 @@
 #include "csi_receiver.h"
+#include "event_episode.h"
 #include "esp_err.h"
 #include "esp_wifi.h"
 #include "fall_detector.h"
@@ -29,6 +30,8 @@ _Static_assert(CONFIG_SENSING_FEATURE_REPORT_HZ > 0, "feature report rate must b
 _Static_assert(CONFIG_SENSING_CALIBRATION_SECONDS > 0, "calibration duration must be nonzero");
 _Static_assert(CONFIG_SENSING_MIN_CALIBRATION_PPS > 0, "calibration PPS must be nonzero");
 _Static_assert(SENSING_FUSION_REPORT_HZ > 0, "fusion report rate must be nonzero");
+_Static_assert(FUSION_NODE_COUNT == EVENT_EPISODE_NODE_COUNT,
+               "fusion and event episode node counts must match");
 
 #if CONFIG_SENSING_ROLE_COORDINATOR
 typedef struct {
@@ -45,6 +48,7 @@ _Static_assert(sizeof(sensing_probe_v1_t) <= 64U, "sensing probe must remain com
 typedef struct {
     feature_ingress_queue_t ingress;
     fusion_core_t fusion;
+    event_episode_tracker_t event_episode;
     fall_detector_t fall_detector;
     uint8_t expected_macs[FUSION_NODE_COUNT][RADIO_LINK_MAC_LENGTH];
     bool expected_mac_configured[FUSION_NODE_COUNT];
@@ -118,6 +122,7 @@ static void coordinator_runtime_init(coordinator_runtime_t *runtime)
 
     feature_ingress_queue_init(&runtime->ingress);
     fusion_core_init(&runtime->fusion);
+    event_episode_init(&runtime->event_episode);
     fall_detector_init(&runtime->fall_detector);
     for (size_t index = 0; index < FUSION_NODE_COUNT; index++) {
         runtime->expected_mac_configured[index] =
@@ -184,6 +189,63 @@ static const char *coordinator_fall_state_name(fall_state_t state)
     return "NORMAL";
 }
 
+static const char *coordinator_episode_trigger(
+    const event_episode_observation_t *observation)
+{
+    const bool motion =
+        observation->motion >= EVENT_EPISODE_MOTION_THRESHOLD;
+    const bool impact = observation->active_nodes >= 2U &&
+                        observation->impact_nodes >= 2U;
+
+    if (motion && impact) {
+        return "MOTION_AND_IMPACT";
+    }
+    return impact ? "IMPACT_CONSENSUS" : "MOTION";
+}
+
+static void coordinator_report_episode_start(
+    const event_episode_tracker_t *tracker,
+    const event_episode_observation_t *observation,
+    uint32_t now_ms)
+{
+    printf("EVENT,schema=1,event=EPISODE_START,episode_id=%" PRIu32
+           ",device_ms=%" PRIu32 ",trigger=%s\n",
+           event_episode_active_id(tracker),
+           now_ms,
+           coordinator_episode_trigger(observation));
+}
+
+static void coordinator_report_episode_end(const event_episode_summary_t *summary,
+                                           uint32_t now_ms)
+{
+    printf("EVENT,schema=1,event=EPISODE_END,episode_id=%" PRIu32
+           ",device_ms=%" PRIu32 ",close_reason=%s,verdict=%s,reason=%s"
+           ",duration_ms=%" PRIu32 ",motion_peak=%.2f,impact_peak=%.2f"
+           ",peak_delta_ms=%" PRId32 ",motion_duration_ms=%" PRIu32
+           ",node_ratio_median=%.2f,impact_nodes_peak=%u"
+           ",node1_motion_peak=%.2f,node1_impact_peak=%.2f"
+           ",node2_motion_peak=%.2f,node2_impact_peak=%.2f"
+           ",node3_motion_peak=%.2f,node3_impact_peak=%.2f\n",
+           summary->id,
+           now_ms,
+           event_episode_close_reason_name(summary->close_reason),
+           event_episode_verdict_name(summary->verdict),
+           event_episode_reason_name(summary->reason),
+           summary->duration_ms,
+           (double)summary->motion_peak,
+           (double)summary->impact_peak,
+           summary->peak_delta_ms,
+           summary->motion_duration_ms,
+           (double)summary->node_ratio_median,
+           (unsigned int)summary->max_impact_nodes,
+           (double)summary->node_motion_peak[0],
+           (double)summary->node_impact_peak[0],
+           (double)summary->node_motion_peak[1],
+           (double)summary->node_impact_peak[1],
+           (double)summary->node_motion_peak[2],
+           (double)summary->node_impact_peak[2]);
+}
+
 static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
                                               uint32_t now_ms)
 {
@@ -199,9 +261,54 @@ static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
     };
     const fall_state_t state =
         fall_detector_update(&runtime->fall_detector, &observation, now_ms);
+    event_episode_observation_t episode_observation = {
+        .motion = snapshot.motion,
+        .impact = snapshot.impact,
+        .impact_nodes = snapshot.impact_nodes,
+        .active_nodes = snapshot.active_nodes,
+    };
+    memcpy(episode_observation.node_motion,
+           snapshot.node_motion,
+           sizeof(episode_observation.node_motion));
+    memcpy(episode_observation.node_impact,
+           snapshot.node_impact,
+           sizeof(episode_observation.node_impact));
+
+    const event_episode_state_t previous_episode_state =
+        event_episode_state(&runtime->event_episode);
+    event_episode_summary_t completed_episode;
+    const bool episode_completed =
+        event_episode_update(&runtime->event_episode,
+                             &episode_observation,
+                             now_ms,
+                             &completed_episode);
+    const bool episode_started =
+        previous_episode_state == EVENT_EPISODE_IDLE &&
+        event_episode_state(&runtime->event_episode) == EVENT_EPISODE_ACTIVE;
+    const uint32_t episode_id =
+        episode_completed ? completed_episode.id
+                          : event_episode_active_id(&runtime->event_episode);
+    const event_episode_verdict_t report_verdict =
+        episode_completed ? completed_episode.verdict
+                          : EVENT_EPISODE_VERDICT_NONE;
+    const event_episode_reason_t report_reason =
+        episode_completed
+            ? completed_episode.reason
+            : (event_episode_state(&runtime->event_episode) ==
+                       EVENT_EPISODE_ACTIVE
+                   ? EVENT_EPISODE_REASON_COLLECTING
+                   : EVENT_EPISODE_REASON_NONE);
+
+    if (episode_started) {
+        coordinator_report_episode_start(&runtime->event_episode,
+                                         &episode_observation,
+                                         now_ms);
+    }
 
     printf("FUSION,motion=%.2f,presence=%.2f,impact=%.2f,active=%u,stale=%u"
-           ",offline=%u,impact_nodes=%u,degraded=%u,state=%s\n",
+           ",offline=%u,impact_nodes=%u,degraded=%u,state=%s"
+           ",device_ms=%" PRIu32 ",episode_id=%" PRIu32 ",episode=%s"
+           ",verdict=%s,reason=%s\n",
            (double)snapshot.motion,
            (double)snapshot.presence,
            (double)snapshot.impact,
@@ -210,7 +317,16 @@ static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
            (unsigned int)snapshot.offline_nodes,
            (unsigned int)snapshot.impact_nodes,
            snapshot.degraded ? 1U : 0U,
-           coordinator_fall_state_name(state));
+           coordinator_fall_state_name(state),
+           now_ms,
+           episode_id,
+           event_episode_state_name(event_episode_state(&runtime->event_episode)),
+           event_episode_verdict_name(report_verdict),
+           event_episode_reason_name(report_reason));
+
+    if (episode_completed) {
+        coordinator_report_episode_end(&completed_episode, now_ms);
+    }
 }
 
 static void coordinator_runtime_run(void)

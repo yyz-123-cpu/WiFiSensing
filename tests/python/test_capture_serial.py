@@ -85,6 +85,21 @@ class ParseLineTests(unittest.TestCase):
             },
         )
 
+    def test_parses_event_episode_line(self):
+        event = parse_line(
+            "EVENT,schema=1,event=EPISODE_END,episode_id=7,device_ms=126500,"
+            "close_reason=QUIET,verdict=SUSTAINED_MOTION,"
+            "reason=MOTION_PEAK_BEFORE_IMPACT,duration_ms=3100,"
+            "motion_peak=0.32,impact_peak=0.79,peak_delta_ms=-600,"
+            "motion_duration_ms=2800,node_ratio_median=0.37,impact_nodes_peak=3"
+        )
+
+        self.assertEqual(event["type"], "EVENT")
+        self.assertEqual(event["episode_id"], 7)
+        self.assertEqual(event["verdict"], "SUSTAINED_MOTION")
+        self.assertEqual(event["reason"], "MOTION_PEAK_BEFORE_IMPACT")
+        self.assertEqual(event["peak_delta_ms"], -600)
+
     def test_ignores_unstructured_log_line(self):
         self.assertIsNone(parse_line("I (123) wifi: started"))
 
@@ -110,6 +125,12 @@ class ParseLineTests(unittest.TestCase):
             "offline=0,impact_nodes=2,degraded=0,state=NORMAL",
             "FUSION,motion=0.1,presence=0.5,impact=0.4,active=3,stale=0,"
             "offline=0,impact_nodes=2,degraded=2,state=NORMAL",
+            "EVENT,schema=1,event=EPISODE_START,episode_id=1,device_ms=100,"
+            "trigger=BAD_TRIGGER",
+            "EVENT,schema=1,event=EPISODE_END,episode_id=1,device_ms=100,"
+            "close_reason=BAD_CLOSE,verdict=UNKNOWN,reason=AMBIGUOUS_SHAPE,"
+            "duration_ms=100,motion_peak=0.2,impact_peak=0.3,peak_delta_ms=0,"
+            "motion_duration_ms=100,node_ratio_median=0.5,impact_nodes_peak=1",
         ]
 
         for line in malformed_lines:
@@ -166,7 +187,7 @@ class JsonlAndSummaryTests(unittest.TestCase):
     def test_formats_all_event_counts_in_stable_order(self):
         self.assertEqual(
             format_summary({"FEATURE": 2}),
-            "HEALTH=0 FEATURE=2 CALIBRATION=0 FUSION=0",
+            "HEALTH=0 FEATURE=2 CALIBRATION=0 FUSION=0 EVENT=0",
         )
 
     def test_formats_utc_timestamp(self):
@@ -215,8 +236,8 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(
             summaries,
             [
-                "HEALTH=1 FEATURE=0 CALIBRATION=0 FUSION=0",
-                "HEALTH=0 FEATURE=1 CALIBRATION=0 FUSION=0",
+                "HEALTH=1 FEATURE=0 CALIBRATION=0 FUSION=0 EVENT=0",
+                "HEALTH=0 FEATURE=1 CALIBRATION=0 FUSION=0 EVENT=0",
             ],
         )
 

@@ -112,6 +112,12 @@ static void test_weighted_aggregate_and_impact_consensus(void)
     TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.425f, snapshot.motion);
     TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.575f, snapshot.presence);
     TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.4f, snapshot.impact);
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.2f, snapshot.node_motion[0]);
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.8f, snapshot.node_motion[1]);
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.5f, snapshot.node_motion[2]);
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.4f, snapshot.node_impact[0]);
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.7f, snapshot.node_impact[1]);
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.1f, snapshot.node_impact[2]);
 }
 
 static void test_stale_zero_weight_and_non_finite_inputs_do_not_contribute(void)
@@ -138,6 +144,12 @@ static void test_stale_zero_weight_and_non_finite_inputs_do_not_contribute(void)
     TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.25f, snapshot.motion);
     TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.75f, snapshot.presence);
     TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.5f, snapshot.impact);
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.25f, snapshot.node_motion[0]);
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.0f, snapshot.node_motion[1]);
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 1.0f, snapshot.node_motion[2]);
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.5f, snapshot.node_impact[0]);
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.0f, snapshot.node_impact[1]);
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 1.0f, snapshot.node_impact[2]);
 
     TEST_ASSERT_TRUE(fusion_core_push(&core, 3, &non_finite, 1100));
     fusion_core_snapshot(&core, 1100, &snapshot);

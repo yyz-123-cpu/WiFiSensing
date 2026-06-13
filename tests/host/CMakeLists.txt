@@ -78,3 +78,16 @@ target_include_directories(test_fall_detector PRIVATE
 )
 
 add_test(NAME fall_detector COMMAND test_fall_detector)
+
+add_executable(test_event_episode
+    test_event_episode.c
+    ../../firmware/components/event_episode/event_episode.c
+)
+
+target_include_directories(test_event_episode PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/event_episode/include"
+)
+
+target_link_libraries(test_event_episode PRIVATE m)
+
+add_test(NAME event_episode COMMAND test_event_episode)

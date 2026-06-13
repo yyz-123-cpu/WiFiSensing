@@ -71,9 +71,10 @@ Hand-motion negative control, final fall alarm: **PASS**
 
 Impact-event discrimination: **FAIL**
 
-Protocol v1 transmits only aggregate motion, presence, and impact scores. The
-bottle-fall diagnostic and this hand-motion diagnostic both produce high
+The bottle-fall diagnostic and this hand-motion diagnostic both produce high
 multi-node impact scores, so threshold tuning cannot reliably separate them.
-The next software step is a compact protocol v2 carrying enough event-shape
-information for the coordinator to reject sustained hand motion before it
-begins post-impact verification.
+However, protocol v1 already gives the coordinator fused motion and impact
+scores, per-node feature packets, node identity, and coordinator receive time.
+The next software step is therefore a coordinator-side event episode tracker
+that compares peak ordering, event duration, and per-node motion-to-impact
+ratios before considering a protocol v2.

@@ -12,7 +12,7 @@ from pathlib import Path
 
 
 BAUD_RATE = 921600
-EVENT_TYPES = ("HEALTH", "FEATURE", "CALIBRATION", "FUSION")
+EVENT_TYPES = ("HEALTH", "FEATURE", "CALIBRATION", "FUSION", "EVENT")
 SUMMARY_INTERVAL_SECONDS = 1.0
 
 _REQUIRED_FIELDS = {
@@ -29,6 +29,7 @@ _REQUIRED_FIELDS = {
         "degraded",
         "state",
     },
+    "EVENT": {"schema", "event", "episode_id", "device_ms"},
 }
 _NUMERIC_FIELDS = {
     "node",
@@ -51,13 +52,42 @@ _NUMERIC_FIELDS = {
     "ingress_overflows",
     "decode_errors",
     "rejected_features",
+    "schema",
+    "episode_id",
+    "device_ms",
+    "duration_ms",
+    "motion_peak",
+    "impact_peak",
+    "peak_delta_ms",
+    "motion_duration_ms",
+    "node_ratio_median",
+    "impact_nodes_peak",
 }
-_STRING_FIELDS = {"role", "status", "state"}
+_STRING_FIELDS = {
+    "role",
+    "status",
+    "state",
+    "event",
+    "trigger",
+    "close_reason",
+    "verdict",
+    "reason",
+}
 _FUSION_STATES = {
     "NORMAL",
     "IMPACT_CANDIDATE",
     "POST_IMPACT_VERIFY",
     "FALL_SUSPECTED",
+}
+_EPISODE_EVENTS = {"EPISODE_START", "EPISODE_END"}
+_EPISODE_TRIGGERS = {"MOTION", "IMPACT_CONSENSUS", "MOTION_AND_IMPACT"}
+_EPISODE_CLOSE_REASONS = {"QUIET", "MAX_DURATION"}
+_EPISODE_VERDICTS = {"UNKNOWN", "SUSTAINED_MOTION", "IMPACT_LIKE"}
+_EPISODE_REASONS = {
+    "NO_IMPACT_CONSENSUS",
+    "MOTION_PEAK_BEFORE_IMPACT",
+    "IMPACT_PRECEDES_MOTION",
+    "AMBIGUOUS_SHAPE",
 }
 _INTEGER_PATTERN = re.compile(r"[+-]?\d+")
 _FLOAT_PATTERN = re.compile(
@@ -113,6 +143,43 @@ def parse_line(line):
     if event["type"] == "FUSION":
         if event["state"] not in _FUSION_STATES or event["degraded"] not in (0, 1):
             return None
+    if event["type"] == "EVENT":
+        if event["schema"] != 1 or event["event"] not in _EPISODE_EVENTS:
+            return None
+        if event["event"] == "EPISODE_START":
+            if event.get("trigger") not in _EPISODE_TRIGGERS:
+                return None
+        else:
+            end_required = {
+                "close_reason",
+                "verdict",
+                "reason",
+                "duration_ms",
+                "motion_peak",
+                "impact_peak",
+                "peak_delta_ms",
+                "motion_duration_ms",
+                "node_ratio_median",
+                "impact_nodes_peak",
+            }
+            if not end_required.issubset(event):
+                return None
+            if (
+                event["close_reason"] not in _EPISODE_CLOSE_REASONS
+                or event["verdict"] not in _EPISODE_VERDICTS
+                or event["reason"] not in _EPISODE_REASONS
+            ):
+                return None
+            if any(
+                not isinstance(event.get(field), (int, float))
+                for field in end_required & _NUMERIC_FIELDS
+            ):
+                return None
+            if any(
+                not isinstance(event.get(field), str)
+                for field in end_required & _STRING_FIELDS
+            ):
+                return None
 
     return event
 
