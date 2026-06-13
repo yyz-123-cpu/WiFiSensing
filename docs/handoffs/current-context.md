@@ -107,6 +107,21 @@
   - Coordinator send failures, ingress overflows, decode errors, and rejected
     features were all 0.
   - Detailed evidence: `docs/bringup/phase-2a-stage-a-uplink-report.md`
-- Next physical action: with the scene empty, reset all four boards for a
-  synchronized fresh calibration and five-minute empty-scene acceptance
-  capture. Wait for explicit operator readiness before requesting resets.
+- A 390-second pre-calibration empty-scene transport capture completed:
+  - All 3901 fusion reports had three active nodes with no stale, offline, or
+    degraded reports; all four feature/fusion streams remained at 10 Hz.
+  - No new receiver overflow occurred and coordinator transport errors
+    remained zero, so transport stability passed.
+  - No calibration record was captured on any port, so this is not a valid
+    fresh-calibration acceptance proof.
+  - The stale baseline produced severe false fall behavior: 3051/3901 fusion
+    reports were `FALL_SUSPECTED`, including three runs that began during the
+    capture.
+  - Do not tune detector thresholds from this invalid sensing capture.
+  - Detailed evidence:
+    `docs/bringup/phase-2a-precalibration-empty-stability-report.md`
+- Next physical action: start four background serial captures, confirm that
+  recording is active, then ask the operator to reset COM3, COM4, COM5, and
+  COM8 one second apart. Verify calibration records before beginning the
+  five-minute empty-scene acceptance window. Wait for explicit operator
+  readiness before requesting resets.
