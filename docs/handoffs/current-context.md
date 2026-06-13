@@ -133,6 +133,19 @@
     approximately 0.9 seconds.
   - Detailed evidence:
     `docs/bringup/phase-2a-fresh-calibration-empty-acceptance-report.md`
-- Next physical action: run a controlled multi-node event capture in the
-  frozen scene. Explain the action and expected observation, then wait for
-  explicit operator readiness before starting.
+- First audio-cued controlled bottle-fall diagnostic completed:
+  - Cue-aligned response showed strong central-area multi-node sensitivity:
+    fused impact peaked at 0.62; node impacts peaked at 0.99/0.62/0.88.
+  - The capture began in `POST_IMPACT_VERIFY`, so it lacked a clean `NORMAL`
+    precondition.
+  - A later recurrent impact candidate matured into `FALL_SUSPECTED` 26.61
+    seconds after the cue; it cannot be cleanly attributed to the cue-aligned
+    push-over.
+  - Multi-node sensitivity passed, but clean cue-to-fall temporal attribution
+    failed. Do not tune thresholds from this single diagnostic sample.
+  - Detailed evidence:
+    `docs/bringup/phase-2a-controlled-bottle-fall-diagnostic.md`
+- Next physical action: remove the bottle from the sensing scene, wait for a
+  continuously `NORMAL` precondition, then run an audio-cued hand-motion-only
+  negative control. Require an explicit operator completion label before
+  analysis.
