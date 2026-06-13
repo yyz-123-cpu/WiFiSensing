@@ -70,6 +70,8 @@
 - Plan: `docs/superpowers/plans/2026-06-12-phase-2a-multi-node-fusion.md`
 - Hardware checklist: `docs/bringup/phase-2a-four-board-checklist.md`
 - COM3 remains coordinator; COM4 remains receiver node 1.
+- COM5 is identified as receiver node 2 candidate, factory MAC
+  `e0:72:a1:f4:ba:e8`.
 - Coordinator currently accepts only receiver node 1 factory MAC
   `e0:72:a1:f3:bb:f4`; node 2 and 3 are intentionally unconfigured.
 - Host CTest ordinary/strict: 6/6. Python: 23/23.
@@ -81,6 +83,6 @@
   - Coordinator send failures, ingress overflows, decode errors, and rejected
     features were all 0.
   - Detailed evidence: `docs/bringup/phase-2a-stage-a-uplink-report.md`
-- Next physical action: connect only one of the two remaining unidentified
-  boards so its port and factory MAC can be recorded. Wait for explicit
-  operator readiness before asking for that action.
+- Next physical action: disconnect COM5 candidate node 2, then connect only
+  the final unidentified board so its port and factory MAC can be recorded.
+  Wait for explicit operator readiness before asking for that action.

@@ -74,7 +74,7 @@ confused. Record:
 | --- | --- | --- | --- |
 | Coordinator | COM3 | `dc:b4:d9:2b:dc:28` | |
 | Receiver 1 | COM4 | `e0:72:a1:f3:bb:f4` | |
-| Receiver 2 | | | |
+| Receiver 2 | COM5 | `e0:72:a1:f4:ba:e8` | Candidate node 2 |
 | Receiver 3 | | | |
 
 Read each MAC:
