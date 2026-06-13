@@ -33,6 +33,23 @@ class FirmwareConfigTests(unittest.TestCase):
 
         self.assertIn('config SENSING_NODE_ID\n        int "Receiver node ID"\n        range 1 3', kconfig)
 
+    def test_coordinator_binds_all_three_receiver_factory_macs(self):
+        coordinator = (ROOT / "firmware" / "sdkconfig.coordinator").read_text(
+            encoding="utf-8"
+        )
+
+        expected = {
+            1: "e0:72:a1:f3:bb:f4",
+            2: "e0:72:a1:f4:ba:e8",
+            3: "e0:72:a1:f5:2e:bc",
+        }
+        for node_id, mac in expected.items():
+            with self.subTest(node_id=node_id):
+                self.assertIn(
+                    f'CONFIG_SENSING_RECEIVER_{node_id}_MAC="{mac}"',
+                    coordinator,
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

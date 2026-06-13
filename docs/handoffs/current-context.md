@@ -72,9 +72,11 @@
 - COM3 remains coordinator; COM4 remains receiver node 1.
 - COM5 is identified as receiver node 2 candidate, factory MAC
   `e0:72:a1:f4:ba:e8`.
-- Coordinator currently accepts only receiver node 1 factory MAC
-  `e0:72:a1:f3:bb:f4`; node 2 and 3 are intentionally unconfigured.
-- Host CTest ordinary/strict: 6/6. Python: 23/23.
+- COM8 is identified as receiver node 3 candidate, factory MAC
+  `e0:72:a1:f5:2e:bc`.
+- Coordinator configuration now statically binds all three receiver factory
+  MACs to node IDs 1, 2, and 3.
+- Host CTest ordinary/strict: 6/6. Python: 25/25.
 - ESP-IDF v5.5.1 coordinator and receiver1/2/3 isolated builds: PASS.
 - Phase 2A Stage A two-board feature-uplink proof: PASS.
   - 75-second passive capture produced 751 node-1 features and 751 fusion
@@ -83,6 +85,6 @@
   - Coordinator send failures, ingress overflows, decode errors, and rejected
     features were all 0.
   - Detailed evidence: `docs/bringup/phase-2a-stage-a-uplink-report.md`
-- Next physical action: disconnect COM5 candidate node 2, then connect only
-  the final unidentified board so its port and factory MAC can be recorded.
-  Wait for explicit operator readiness before asking for that action.
+- Next physical action after rebuilding: flash COM3 coordinator, COM5 receiver
+  node 2, and COM8 receiver node 3. COM4 already runs receiver node 1. Wait
+  for explicit operator readiness before flashing.

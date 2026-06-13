@@ -22,7 +22,8 @@ Never infer that a board was moved, reset, disconnected, or acted upon.
 - Fixed channel: 6
 - Coordinator station MAC: `02:00:00:00:00:01`
 - Current receiver node 1 factory MAC: `e0:72:a1:f3:bb:f4`
-- Receiver node 2 and 3 factory MACs: not yet identified
+- Receiver node 2 factory MAC: `e0:72:a1:f4:ba:e8`
+- Receiver node 3 factory MAC: `e0:72:a1:f5:2e:bc`
 
 | Image | Build directory | Size | SHA-256 |
 | --- | --- | ---: | --- |
@@ -75,7 +76,7 @@ confused. Record:
 | Coordinator | COM3 | `dc:b4:d9:2b:dc:28` | |
 | Receiver 1 | COM4 | `e0:72:a1:f3:bb:f4` | |
 | Receiver 2 | COM5 | `e0:72:a1:f4:ba:e8` | Candidate node 2 |
-| Receiver 3 | | | |
+| Receiver 3 | COM8 | `e0:72:a1:f5:2e:bc` | Candidate node 3 |
 
 Read each MAC:
 
