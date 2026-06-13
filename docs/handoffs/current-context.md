@@ -120,8 +120,19 @@
   - Do not tune detector thresholds from this invalid sensing capture.
   - Detailed evidence:
     `docs/bringup/phase-2a-precalibration-empty-stability-report.md`
-- Next physical action: start four background serial captures, confirm that
-  recording is active, then ask the operator to reset COM3, COM4, COM5, and
-  COM8 one second apart. Verify calibration records before beginning the
-  five-minute empty-scene acceptance window. Wait for explicit operator
-  readiness before requesting resets.
+- Phase 2A fresh calibration and five-minute empty-scene acceptance: **PASS**.
+  - COM4/node 1, COM5/node 2, and COM8/node 3 each emitted a fresh
+    `CALIBRATION,status=ready` record at 96.30-97.40 CSI PPS with zero
+    overflows.
+  - The independent 330-second empty-scene window produced 3301 fusion
+    reports and 3301 features per receiver, all at approximately 10 Hz.
+  - All fusion reports had `active=3`, `stale=0`, `offline=0`, and
+    `degraded=0`; receiver queue overflows remained zero.
+  - No `FALL_SUSPECTED` report occurred. Three short impact-candidate runs
+    occurred; only one entered `POST_IMPACT_VERIFY` and it recovered after
+    approximately 0.9 seconds.
+  - Detailed evidence:
+    `docs/bringup/phase-2a-fresh-calibration-empty-acceptance-report.md`
+- Next physical action: run a controlled multi-node event capture in the
+  frozen scene. Explain the action and expected observation, then wait for
+  explicit operator readiness before starting.
