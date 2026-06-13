@@ -145,7 +145,17 @@
     failed. Do not tune thresholds from this single diagnostic sample.
   - Detailed evidence:
     `docs/bringup/phase-2a-controlled-bottle-fall-diagnostic.md`
-- Next physical action: remove the bottle from the sensing scene, wait for a
-  continuously `NORMAL` precondition, then run an audio-cued hand-motion-only
-  negative control. Require an explicit operator completion label before
-  analysis.
+- Audio-cued hand-motion negative diagnostic completed:
+  - No `FALL_SUSPECTED` report occurred, so the final fall-alarm negative gate
+    passed.
+  - The cue-aligned hand wave still produced strong multi-node impact:
+    fused impact 0.79 and node impacts 1.00/1.00/0.63.
+  - It repeatedly entered `IMPACT_CANDIDATE` and `POST_IMPACT_VERIFY`, showing
+    that protocol-v1 aggregate impact cannot distinguish hand motion from the
+    bottle-fall diagnostic.
+  - Do not tune thresholds. The next software step is a compact protocol v2
+    carrying event-shape information for coordinator-side discrimination.
+  - Detailed evidence:
+    `docs/bringup/phase-2a-hand-motion-negative-diagnostic.md`
+- No physical action is currently requested. Preserve the frozen scene and
+  fresh calibration while protocol v2 is designed and implemented.
