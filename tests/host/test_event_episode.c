@@ -118,6 +118,44 @@ static void test_impact_peak_before_motion_is_impact_like(void)
     TEST_ASSERT_TRUE(summary.node_ratio_median >= 0.55f);
 }
 
+static void test_impact_without_motion_is_unknown(void)
+{
+    event_episode_tracker_t tracker;
+    event_episode_summary_t summary;
+    event_episode_observation_t impact = observation(0.00f, 0.80f, 3U);
+    event_episode_observation_t quiet = observation(0.00f, 0.10f, 0U);
+
+    set_nodes(&impact, 0.00f, 0.90f, 0.00f, 0.80f, 0.00f, 0.70f);
+    event_episode_init(&tracker);
+    TEST_ASSERT_FALSE(event_episode_update(&tracker, &impact, 1000U, &summary));
+    TEST_ASSERT_FALSE(event_episode_update(&tracker, &quiet, 1100U, &summary));
+    TEST_ASSERT_TRUE(event_episode_update(&tracker, &quiet, 1800U, &summary));
+
+    TEST_ASSERT_EQUAL_INT(EVENT_EPISODE_VERDICT_UNKNOWN, summary.verdict);
+    TEST_ASSERT_EQUAL_INT(EVENT_EPISODE_REASON_AMBIGUOUS_SHAPE, summary.reason);
+}
+
+static void test_peak_order_is_correct_across_time_wrap(void)
+{
+    event_episode_tracker_t tracker;
+    event_episode_summary_t summary;
+    event_episode_observation_t motion = observation(0.40f, 0.10f, 0U);
+    event_episode_observation_t impact = observation(0.20f, 0.80f, 3U);
+    event_episode_observation_t quiet = observation(0.10f, 0.10f, 0U);
+    const uint32_t start = UINT32_MAX - UINT32_C(300);
+
+    set_nodes(&motion, 0.50f, 0.10f, 0.40f, 0.10f, 0.30f, 0.10f);
+    set_nodes(&impact, 0.30f, 0.80f, 0.20f, 0.70f, 0.20f, 0.60f);
+    event_episode_init(&tracker);
+    TEST_ASSERT_FALSE(event_episode_update(&tracker, &motion, start, &summary));
+    TEST_ASSERT_FALSE(event_episode_update(&tracker, &impact, start + 400U, &summary));
+    TEST_ASSERT_FALSE(event_episode_update(&tracker, &quiet, start + 500U, &summary));
+    TEST_ASSERT_TRUE(event_episode_update(&tracker, &quiet, start + 1200U, &summary));
+
+    TEST_ASSERT_EQUAL_INT(EVENT_EPISODE_VERDICT_SUSTAINED_MOTION, summary.verdict);
+    TEST_ASSERT_EQUAL_INT(-400, summary.peak_delta_ms);
+}
+
 static void test_ambiguous_episode_closes_at_maximum_duration(void)
 {
     event_episode_tracker_t tracker;
@@ -172,6 +210,8 @@ int main(void)
     test_init_null_safety_and_quiet_observations();
     test_motion_peak_before_impact_is_sustained_motion();
     test_impact_peak_before_motion_is_impact_like();
+    test_impact_without_motion_is_unknown();
+    test_peak_order_is_correct_across_time_wrap();
     test_ambiguous_episode_closes_at_maximum_duration();
     test_motion_duration_is_longest_continuous_run();
     test_time_wrap_closes_quiet_episode();

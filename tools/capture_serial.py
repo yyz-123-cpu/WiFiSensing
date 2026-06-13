@@ -62,6 +62,12 @@ _NUMERIC_FIELDS = {
     "motion_duration_ms",
     "node_ratio_median",
     "impact_nodes_peak",
+    "node1_motion_peak",
+    "node1_impact_peak",
+    "node2_motion_peak",
+    "node2_impact_peak",
+    "node3_motion_peak",
+    "node3_impact_peak",
 }
 _STRING_FIELDS = {
     "role",
@@ -161,6 +167,12 @@ def parse_line(line):
                 "motion_duration_ms",
                 "node_ratio_median",
                 "impact_nodes_peak",
+                "node1_motion_peak",
+                "node1_impact_peak",
+                "node2_motion_peak",
+                "node2_impact_peak",
+                "node3_motion_peak",
+                "node3_impact_peak",
             }
             if not end_required.issubset(event):
                 return None

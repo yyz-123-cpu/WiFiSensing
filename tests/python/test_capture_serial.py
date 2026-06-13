@@ -91,7 +91,10 @@ class ParseLineTests(unittest.TestCase):
             "close_reason=QUIET,verdict=SUSTAINED_MOTION,"
             "reason=MOTION_PEAK_BEFORE_IMPACT,duration_ms=3100,"
             "motion_peak=0.32,impact_peak=0.79,peak_delta_ms=-600,"
-            "motion_duration_ms=2800,node_ratio_median=0.37,impact_nodes_peak=3"
+            "motion_duration_ms=2800,node_ratio_median=0.37,impact_nodes_peak=3,"
+            "node1_motion_peak=0.67,node1_impact_peak=1.00,"
+            "node2_motion_peak=0.20,node2_impact_peak=1.00,"
+            "node3_motion_peak=0.23,node3_impact_peak=0.63"
         )
 
         self.assertEqual(event["type"], "EVENT")
@@ -131,6 +134,17 @@ class ParseLineTests(unittest.TestCase):
             "close_reason=BAD_CLOSE,verdict=UNKNOWN,reason=AMBIGUOUS_SHAPE,"
             "duration_ms=100,motion_peak=0.2,impact_peak=0.3,peak_delta_ms=0,"
             "motion_duration_ms=100,node_ratio_median=0.5,impact_nodes_peak=1",
+            "EVENT,schema=1,event=EPISODE_END,episode_id=1,device_ms=100,"
+            "close_reason=QUIET,verdict=UNKNOWN,reason=AMBIGUOUS_SHAPE,"
+            "duration_ms=100,motion_peak=0.2,impact_peak=0.3,peak_delta_ms=0,"
+            "motion_duration_ms=100,node_ratio_median=0.5,impact_nodes_peak=1",
+            "EVENT,schema=1,event=EPISODE_END,episode_id=1,device_ms=100,"
+            "close_reason=QUIET,verdict=UNKNOWN,reason=AMBIGUOUS_SHAPE,"
+            "duration_ms=100,motion_peak=0.2,impact_peak=0.3,peak_delta_ms=0,"
+            "motion_duration_ms=100,node_ratio_median=0.5,impact_nodes_peak=1,"
+            "node1_motion_peak=garbage,node1_impact_peak=0.9,"
+            "node2_motion_peak=0.2,node2_impact_peak=0.8,"
+            "node3_motion_peak=0.2,node3_impact_peak=0.7",
         ]
 
         for line in malformed_lines:

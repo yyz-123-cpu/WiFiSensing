@@ -80,6 +80,8 @@ typedef struct {
     float node_motion_peak[EVENT_EPISODE_NODE_COUNT];
     float node_impact_peak[EVENT_EPISODE_NODE_COUNT];
     uint8_t max_impact_nodes;
+    bool motion_evidence_seen;
+    bool impact_evidence_seen;
     event_episode_summary_t latest;
 } event_episode_tracker_t;
 

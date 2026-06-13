@@ -75,20 +75,26 @@ static void event_episode_record(event_episode_tracker_t *tracker,
     const uint32_t elapsed_ms = now_ms - tracker->last_update_ms;
 
     if (motion >= EVENT_EPISODE_MOTION_THRESHOLD) {
+        tracker->motion_evidence_seen = true;
         tracker->motion_run_ms += elapsed_ms;
         if (tracker->motion_run_ms > tracker->motion_duration_ms) {
             tracker->motion_duration_ms = tracker->motion_run_ms;
         }
+        if (motion > tracker->motion_peak) {
+            tracker->motion_peak = motion;
+            tracker->motion_peak_ms = now_ms;
+        }
     } else {
         tracker->motion_run_ms = 0U;
     }
-    if (motion > tracker->motion_peak) {
-        tracker->motion_peak = motion;
-        tracker->motion_peak_ms = now_ms;
-    }
-    if (impact > tracker->impact_peak) {
-        tracker->impact_peak = impact;
-        tracker->impact_peak_ms = now_ms;
+    const bool impact_consensus =
+        observation->active_nodes >= 2U && observation->impact_nodes >= 2U;
+    if (impact_consensus) {
+        tracker->impact_evidence_seen = true;
+        if (impact > tracker->impact_peak) {
+            tracker->impact_peak = impact;
+            tracker->impact_peak_ms = now_ms;
+        }
     }
     if (observation->impact_nodes > tracker->max_impact_nodes) {
         tracker->max_impact_nodes = observation->impact_nodes;
@@ -153,8 +159,10 @@ static void event_episode_complete(event_episode_tracker_t *tracker,
         .id = tracker->active_id,
         .duration_ms = now_ms - tracker->started_ms,
         .motion_duration_ms = tracker->motion_duration_ms,
-        .peak_delta_ms = (int32_t)(tracker->motion_peak_ms -
-                                  tracker->impact_peak_ms),
+        .peak_delta_ms =
+            tracker->motion_evidence_seen && tracker->impact_evidence_seen
+                ? (int32_t)(tracker->motion_peak_ms - tracker->impact_peak_ms)
+                : 0,
         .motion_peak = tracker->motion_peak,
         .impact_peak = tracker->impact_peak,
         .node_ratio_median = event_episode_ratio_median(tracker),
@@ -173,10 +181,12 @@ static void event_episode_complete(event_episode_tracker_t *tracker,
 
     if (summary.max_impact_nodes < 2U) {
         summary.reason = EVENT_EPISODE_REASON_NO_IMPACT_CONSENSUS;
-    } else if (summary.peak_delta_ms <= -EVENT_EPISODE_PEAK_ORDER_MS) {
+    } else if (tracker->motion_evidence_seen && tracker->impact_evidence_seen &&
+               summary.peak_delta_ms <= -EVENT_EPISODE_PEAK_ORDER_MS) {
         summary.verdict = EVENT_EPISODE_VERDICT_SUSTAINED_MOTION;
         summary.reason = EVENT_EPISODE_REASON_MOTION_PEAK_BEFORE_IMPACT;
-    } else if (summary.peak_delta_ms >= 0 &&
+    } else if (tracker->motion_evidence_seen && tracker->impact_evidence_seen &&
+               summary.peak_delta_ms >= 0 &&
                summary.node_ratio_median >=
                    EVENT_EPISODE_IMPACT_RATIO_THRESHOLD) {
         summary.verdict = EVENT_EPISODE_VERDICT_IMPACT_LIKE;
