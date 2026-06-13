@@ -61,4 +61,3 @@ No hardware was reset or flashed during this increment. The next controlled
 step is to flash only COM3 with the new coordinator image, observe structured
 episode logs in an empty scene, and then collect audio-cued hand-motion and
 bottle-fall validation samples.
-
