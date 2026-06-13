@@ -100,8 +100,9 @@ Flash status: **PASS** on 2026-06-13.
 Three-node transport smoke evidence:
 `docs/bringup/phase-2a-three-node-smoke-report.md`
 
-Placement status: pending final desktop coordinates, region labels, and
-antenna orientations.
+Placement status: **PASS** on 2026-06-13. The final desktop coordinates,
+region labels, and antenna orientations are frozen in
+`docs/bringup/phase-2a-desktop-scene-v1.md`.
 
 Flash exactly one role to each recorded port:
 
