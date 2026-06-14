@@ -8,6 +8,7 @@
 #define EVENT_OUTCOME_BASELINE_MIN_SAMPLES 20U
 #define EVENT_OUTCOME_BASELINE_HOLDOFF_MS UINT32_C(3000)
 #define EVENT_OUTCOME_VERIFY_MS UINT32_C(10000)
+#define EVENT_OUTCOME_MAX_SAMPLE_INTERVAL_MS UINT32_C(250)
 #define EVENT_OUTCOME_ELIGIBLE_MOTION_THRESHOLD 0.30f
 #define EVENT_OUTCOME_ELIGIBLE_MOTION_MS UINT32_C(1500)
 #define EVENT_OUTCOME_LOW_MOTION_THRESHOLD 0.20f
@@ -69,6 +70,7 @@ typedef struct {
     uint32_t post_presence_samples;
     uint32_t low_motion_ms;
     uint32_t healthy_ms;
+    bool baseline_locked;
     float frozen_baseline_presence;
     float post_presence_sum;
     event_outcome_summary_t latest;

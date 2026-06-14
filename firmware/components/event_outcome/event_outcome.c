@@ -60,6 +60,7 @@ void event_outcome_note_disturbance(event_outcome_verifier_t *verifier,
                                     uint32_t now_ms)
 {
     if (verifier != NULL) {
+        verifier->baseline_locked = false;
         verifier->last_disturbance_ms = now_ms;
     }
 }
@@ -169,6 +170,11 @@ static void event_outcome_complete(event_outcome_verifier_t *verifier,
 
     verifier->latest = summary;
     *completed = summary;
+    if (summary.verdict == EVENT_OUTCOME_VERDICT_FALL_LIKE_OUTCOME) {
+        verifier->baseline_locked = true;
+    } else {
+        verifier->last_disturbance_ms = now_ms;
+    }
     event_outcome_clear_verification(verifier);
 }
 
@@ -186,7 +192,9 @@ bool event_outcome_update(event_outcome_verifier_t *verifier,
     const bool healthy = observation->active_nodes >= 2U;
 
     if (verifier->state == EVENT_OUTCOME_IDLE) {
-        if (healthy && motion < EVENT_OUTCOME_LOW_MOTION_THRESHOLD &&
+        if (motion >= EVENT_OUTCOME_LOW_MOTION_THRESHOLD) {
+            event_outcome_note_disturbance(verifier, now_ms);
+        } else if (!verifier->baseline_locked && healthy &&
             now_ms - verifier->last_disturbance_ms >=
                 EVENT_OUTCOME_BASELINE_HOLDOFF_MS) {
             event_outcome_push_baseline(verifier, presence);
@@ -195,7 +203,7 @@ bool event_outcome_update(event_outcome_verifier_t *verifier,
     }
 
     const uint32_t elapsed_ms = now_ms - verifier->last_update_ms;
-    if (healthy) {
+    if (healthy && elapsed_ms <= EVENT_OUTCOME_MAX_SAMPLE_INTERVAL_MS) {
         verifier->healthy_ms += elapsed_ms;
         verifier->post_presence_sum += presence;
         verifier->post_presence_samples++;

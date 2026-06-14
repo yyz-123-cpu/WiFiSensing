@@ -378,6 +378,9 @@ static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
                                          &episode_observation,
                                          now_ms);
     }
+    if (episode_completed) {
+        coordinator_report_episode_end(&completed_episode, now_ms);
+    }
     if (outcome_started) {
         coordinator_report_outcome_start(&runtime->event_outcome, now_ms);
     }
@@ -406,9 +409,6 @@ static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
            event_outcome_verdict_name(outcome_verdict),
            event_outcome_reason_name(outcome_reason));
 
-    if (episode_completed) {
-        coordinator_report_episode_end(&completed_episode, now_ms);
-    }
     if (outcome_completed) {
         coordinator_report_outcome_end(&completed_outcome, now_ms);
     }

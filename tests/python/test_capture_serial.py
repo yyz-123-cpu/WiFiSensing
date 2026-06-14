@@ -119,8 +119,8 @@ class ParseLineTests(unittest.TestCase):
             "EVENT,schema=1,event=OUTCOME_END,episode_id=42,device_ms=12000,"
             "outcome=FALL_LIKE_OUTCOME,"
             "reason=PERSISTENT_CHANGE_AND_STILLNESS,duration_ms=10000,"
-            "baseline_presence=0.47,post_presence_avg=0.75,presence_delta=0.28,"
-            "low_motion_ratio=0.98,healthy_ratio=1.00"
+            "baseline_presence=0.47,baseline_samples=50,post_presence_avg=0.75,"
+            "presence_delta=0.28,low_motion_ratio=0.98,healthy_ratio=1.00"
         )
 
         self.assertEqual(event["event"], "OUTCOME_END")
@@ -128,6 +128,19 @@ class ParseLineTests(unittest.TestCase):
         self.assertEqual(event["reason"], "PERSISTENT_CHANGE_AND_STILLNESS")
         self.assertEqual(event["presence_delta"], 0.28)
         self.assertEqual(event["low_motion_ratio"], 0.98)
+
+    def test_parses_fusion_outcome_fields_as_a_complete_group(self):
+        event = parse_line(
+            "FUSION,motion=0.15,presence=0.75,impact=0.45,active=3,stale=0,"
+            "offline=0,impact_nodes=2,degraded=0,state=POST_IMPACT_VERIFY,"
+            "outcome_episode_id=42,outcome_state=VERIFYING,"
+            "outcome_verdict=NONE,outcome_reason=COLLECTING"
+        )
+
+        self.assertEqual(event["outcome_episode_id"], 42)
+        self.assertEqual(event["outcome_state"], "VERIFYING")
+        self.assertEqual(event["outcome_verdict"], "NONE")
+        self.assertEqual(event["outcome_reason"], "COLLECTING")
 
     def test_ignores_unstructured_log_line(self):
         self.assertIsNone(parse_line("I (123) wifi: started"))
@@ -181,6 +194,18 @@ class ParseLineTests(unittest.TestCase):
             "outcome=RECOVERED_OR_UNCHANGED,reason=BAD_REASON,duration_ms=10000,"
             "baseline_presence=0.5,post_presence_avg=0.5,presence_delta=0.0,"
             "low_motion_ratio=1.0,healthy_ratio=1.0",
+            "EVENT,schema=1,event=OUTCOME_END,episode_id=1,device_ms=100,"
+            "outcome=RECOVERED_OR_UNCHANGED,reason=NO_PERSISTENT_CHANGE,"
+            "duration_ms=10000,baseline_presence=0.5,baseline_samples=garbage,"
+            "post_presence_avg=0.5,presence_delta=0.0,low_motion_ratio=1.0,"
+            "healthy_ratio=1.0",
+            "FUSION,motion=0.1,presence=0.5,impact=0.4,active=3,stale=0,"
+            "offline=0,impact_nodes=2,degraded=0,state=NORMAL,"
+            "outcome_episode_id=1,outcome_state=BAD_STATE,"
+            "outcome_verdict=NONE,outcome_reason=NONE",
+            "FUSION,motion=0.1,presence=0.5,impact=0.4,active=3,stale=0,"
+            "offline=0,impact_nodes=2,degraded=0,state=NORMAL,"
+            "outcome_episode_id=1,outcome_state=IDLE,outcome_verdict=NONE",
         ]
 
         for line in malformed_lines:

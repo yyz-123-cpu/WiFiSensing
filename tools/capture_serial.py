@@ -74,6 +74,7 @@ _NUMERIC_FIELDS = {
     "presence_delta",
     "low_motion_ratio",
     "healthy_ratio",
+    "outcome_episode_id",
 }
 _STRING_FIELDS = {
     "role",
@@ -85,6 +86,9 @@ _STRING_FIELDS = {
     "verdict",
     "reason",
     "outcome",
+    "outcome_state",
+    "outcome_verdict",
+    "outcome_reason",
 }
 _FUSION_STATES = {
     "NORMAL",
@@ -113,6 +117,9 @@ _OUTCOME_REASONS = {
     "POOR_NODE_HEALTH",
     "BASELINE_NOT_READY",
 }
+_OUTCOME_STATES = {"IDLE", "VERIFYING"}
+_FUSION_OUTCOME_VERDICTS = _OUTCOME_VERDICTS | {"NONE"}
+_FUSION_OUTCOME_REASONS = _OUTCOME_REASONS | {"NONE", "COLLECTING"}
 _INTEGER_PATTERN = re.compile(r"[+-]?\d+")
 _FLOAT_PATTERN = re.compile(
     r"[+-]?(?:(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)"
@@ -167,6 +174,22 @@ def parse_line(line):
     if event["type"] == "FUSION":
         if event["state"] not in _FUSION_STATES or event["degraded"] not in (0, 1):
             return None
+        outcome_fields = {
+            "outcome_episode_id",
+            "outcome_state",
+            "outcome_verdict",
+            "outcome_reason",
+        }
+        if outcome_fields & event.keys():
+            if not outcome_fields.issubset(event):
+                return None
+            if (
+                not isinstance(event["outcome_episode_id"], (int, float))
+                or event["outcome_state"] not in _OUTCOME_STATES
+                or event["outcome_verdict"] not in _FUSION_OUTCOME_VERDICTS
+                or event["outcome_reason"] not in _FUSION_OUTCOME_REASONS
+            ):
+                return None
     if event["type"] == "EVENT":
         if event["schema"] != 1 or event["event"] not in _EVENT_NAMES:
             return None
@@ -223,6 +246,7 @@ def parse_line(line):
                 "reason",
                 "duration_ms",
                 "baseline_presence",
+                "baseline_samples",
                 "post_presence_avg",
                 "presence_delta",
                 "low_motion_ratio",
