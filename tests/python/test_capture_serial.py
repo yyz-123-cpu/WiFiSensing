@@ -250,6 +250,18 @@ class ParseLineTests(unittest.TestCase):
             "duration_ms=10000,baseline_presence=0.5,baseline_samples=20,"
             "post_presence_avg=0.5,presence_delta=0.0,low_motion_ratio=1.1,"
             "healthy_ratio=1.0",
+            "EVENT,schema=1,event=OUTCOME_START,episode_id=4294967296,"
+            "device_ms=100,baseline_presence=0.5,baseline_samples=20",
+            "EVENT,schema=1,event=OUTCOME_END,episode_id=1,device_ms=100,"
+            "outcome=RECOVERED_OR_UNCHANGED,reason=NO_PERSISTENT_CHANGE,"
+            "duration_ms=10000,baseline_presence=0.2,baseline_samples=20,"
+            "post_presence_avg=0.8,presence_delta=-0.6,low_motion_ratio=0.5,"
+            "healthy_ratio=1.0",
+            "EVENT,schema=1,event=OUTCOME_END,episode_id=1,device_ms=100,"
+            "outcome=INSUFFICIENT_EVIDENCE,reason=BASELINE_NOT_READY,"
+            "duration_ms=10000,baseline_presence=0.5,baseline_samples=20,"
+            "post_presence_avg=0.5,presence_delta=0.0,low_motion_ratio=0.5,"
+            "healthy_ratio=1.0",
         ]
 
         for line in malformed_lines:

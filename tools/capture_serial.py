@@ -148,6 +148,18 @@ _OUTCOME_REASON_BY_VERDICT = {
     "RECOVERED_OR_UNCHANGED": {"NO_PERSISTENT_CHANGE"},
     "INSUFFICIENT_EVIDENCE": {"POOR_NODE_HEALTH", "BASELINE_NOT_READY"},
 }
+_UINT32_FIELDS = {
+    "schema",
+    "episode_id",
+    "device_ms",
+    "duration_ms",
+    "motion_duration_ms",
+    "impact_nodes_peak",
+    "baseline_samples",
+    "outcome_episode_id",
+}
+_UINT32_MAX = (1 << 32) - 1
+_OUTCOME_BASELINE_MIN_SAMPLES = 20
 _INTEGER_PATTERN = re.compile(r"[+-]?\d+")
 _FLOAT_PATTERN = re.compile(
     r"[+-]?(?:(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)"
@@ -212,6 +224,11 @@ def parse_line(line):
     if any(not isinstance(event.get(field), str) for field in required & _STRING_FIELDS):
         return None
     if any(not isinstance(event.get(field), int) for field in event.keys() & _INTEGER_FIELDS):
+        return None
+    if any(
+        not 0 <= event[field] <= _UINT32_MAX
+        for field in event.keys() & _UINT32_FIELDS
+    ):
         return None
     if event["type"] == "FUSION":
         if event["state"] not in _FUSION_STATES or event["degraded"] not in (0, 1):
@@ -342,8 +359,22 @@ def parse_line(line):
                 or not _is_ratio(event["baseline_presence"])
                 or not _is_ratio(event["post_presence_avg"])
                 or not -1.0 <= event["presence_delta"] <= 1.0
+                or abs(
+                    event["post_presence_avg"]
+                    - event["baseline_presence"]
+                    - event["presence_delta"]
+                )
+                > 0.02
                 or not _is_ratio(event["low_motion_ratio"])
                 or not _is_ratio(event["healthy_ratio"])
+                or (
+                    event["reason"] == "BASELINE_NOT_READY"
+                    and event["baseline_samples"] >= _OUTCOME_BASELINE_MIN_SAMPLES
+                )
+                or (
+                    event["reason"] != "BASELINE_NOT_READY"
+                    and event["baseline_samples"] < _OUTCOME_BASELINE_MIN_SAMPLES
+                )
             ):
                 return None
 
