@@ -142,6 +142,25 @@ class ParseLineTests(unittest.TestCase):
         self.assertEqual(event["outcome_verdict"], "NONE")
         self.assertEqual(event["outcome_reason"], "COLLECTING")
 
+    def test_parses_fusion_idle_and_completed_outcome_states(self):
+        idle = parse_line(
+            "FUSION,motion=0.10,presence=0.47,impact=0.10,active=3,stale=0,"
+            "offline=0,impact_nodes=0,degraded=0,state=NORMAL,"
+            "outcome_episode_id=0,outcome_state=IDLE,"
+            "outcome_verdict=NONE,outcome_reason=NONE"
+        )
+        completed = parse_line(
+            "FUSION,motion=0.10,presence=0.75,impact=0.10,active=3,stale=0,"
+            "offline=0,impact_nodes=0,degraded=0,state=NORMAL,"
+            "outcome_episode_id=42,outcome_state=IDLE,"
+            "outcome_verdict=FALL_LIKE_OUTCOME,"
+            "outcome_reason=PERSISTENT_CHANGE_AND_STILLNESS"
+        )
+
+        self.assertEqual(idle["outcome_episode_id"], 0)
+        self.assertEqual(completed["outcome_episode_id"], 42)
+        self.assertEqual(completed["outcome_verdict"], "FALL_LIKE_OUTCOME")
+
     def test_ignores_unstructured_log_line(self):
         self.assertIsNone(parse_line("I (123) wifi: started"))
 
@@ -206,6 +225,31 @@ class ParseLineTests(unittest.TestCase):
             "FUSION,motion=0.1,presence=0.5,impact=0.4,active=3,stale=0,"
             "offline=0,impact_nodes=2,degraded=0,state=NORMAL,"
             "outcome_episode_id=1,outcome_state=IDLE,outcome_verdict=NONE",
+            "FUSION,motion=0.1,presence=0.5,impact=0.4,active=3,stale=0,"
+            "offline=0,impact_nodes=2,degraded=0,state=NORMAL,"
+            "outcome_episode_id=1.5,outcome_state=VERIFYING,"
+            "outcome_verdict=NONE,outcome_reason=COLLECTING",
+            "FUSION,motion=0.1,presence=0.5,impact=0.4,active=3,stale=0,"
+            "offline=0,impact_nodes=2,degraded=0,state=NORMAL,"
+            "outcome_episode_id=1,outcome_state=VERIFYING,"
+            "outcome_verdict=FALL_LIKE_OUTCOME,"
+            "outcome_reason=PERSISTENT_CHANGE_AND_STILLNESS",
+            "FUSION,motion=0.1,presence=0.5,impact=0.4,active=3,stale=0,"
+            "offline=0,impact_nodes=2,degraded=0,state=NORMAL,"
+            "outcome_episode_id=0,outcome_state=IDLE,"
+            "outcome_verdict=NONE,outcome_reason=COLLECTING",
+            "EVENT,schema=1,event=OUTCOME_START,episode_id=1,device_ms=100,"
+            "baseline_presence=0.5,baseline_samples=20.5",
+            "EVENT,schema=1,event=OUTCOME_END,episode_id=1,device_ms=100,"
+            "outcome=FALL_LIKE_OUTCOME,reason=NO_PERSISTENT_CHANGE,"
+            "duration_ms=10000,baseline_presence=0.5,baseline_samples=20,"
+            "post_presence_avg=0.7,presence_delta=0.2,low_motion_ratio=1.0,"
+            "healthy_ratio=1.0",
+            "EVENT,schema=1,event=OUTCOME_END,episode_id=1,device_ms=100,"
+            "outcome=RECOVERED_OR_UNCHANGED,reason=NO_PERSISTENT_CHANGE,"
+            "duration_ms=10000,baseline_presence=0.5,baseline_samples=20,"
+            "post_presence_avg=0.5,presence_delta=0.0,low_motion_ratio=1.1,"
+            "healthy_ratio=1.0",
         ]
 
         for line in malformed_lines:

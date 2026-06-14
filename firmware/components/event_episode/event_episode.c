@@ -76,7 +76,11 @@ static void event_episode_record(event_episode_tracker_t *tracker,
 
     if (motion >= EVENT_EPISODE_MOTION_THRESHOLD) {
         tracker->motion_evidence_seen = true;
-        tracker->motion_run_ms += elapsed_ms;
+        if (elapsed_ms <= EVENT_EPISODE_MAX_SAMPLE_INTERVAL_MS) {
+            tracker->motion_run_ms += elapsed_ms;
+        } else {
+            tracker->motion_run_ms = 0U;
+        }
         if (tracker->motion_run_ms > tracker->motion_duration_ms) {
             tracker->motion_duration_ms = tracker->motion_run_ms;
         }

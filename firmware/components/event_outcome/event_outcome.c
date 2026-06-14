@@ -60,7 +60,9 @@ void event_outcome_note_disturbance(event_outcome_verifier_t *verifier,
                                     uint32_t now_ms)
 {
     if (verifier != NULL) {
-        verifier->baseline_locked = false;
+        if (verifier->baseline_locked) {
+            verifier->recovery_motion_seen = true;
+        }
         verifier->last_disturbance_ms = now_ms;
     }
 }
@@ -172,6 +174,7 @@ static void event_outcome_complete(event_outcome_verifier_t *verifier,
     *completed = summary;
     if (summary.verdict == EVENT_OUTCOME_VERDICT_FALL_LIKE_OUTCOME) {
         verifier->baseline_locked = true;
+        verifier->recovery_motion_seen = false;
     } else {
         verifier->last_disturbance_ms = now_ms;
     }
@@ -194,9 +197,18 @@ bool event_outcome_update(event_outcome_verifier_t *verifier,
     if (verifier->state == EVENT_OUTCOME_IDLE) {
         if (motion >= EVENT_OUTCOME_LOW_MOTION_THRESHOLD) {
             event_outcome_note_disturbance(verifier, now_ms);
+        } else if (verifier->baseline_locked && verifier->recovery_motion_seen &&
+                   healthy &&
+                   now_ms - verifier->last_disturbance_ms >=
+                       EVENT_OUTCOME_BASELINE_HOLDOFF_MS &&
+                   fabsf(presence - event_outcome_baseline_presence(verifier)) <=
+                       EVENT_OUTCOME_RECOVERY_PRESENCE_TOLERANCE) {
+            verifier->baseline_locked = false;
+            verifier->recovery_motion_seen = false;
+            event_outcome_push_baseline(verifier, presence);
         } else if (!verifier->baseline_locked && healthy &&
-            now_ms - verifier->last_disturbance_ms >=
-                EVENT_OUTCOME_BASELINE_HOLDOFF_MS) {
+                   now_ms - verifier->last_disturbance_ms >=
+                       EVENT_OUTCOME_BASELINE_HOLDOFF_MS) {
             event_outcome_push_baseline(verifier, presence);
         }
         return false;

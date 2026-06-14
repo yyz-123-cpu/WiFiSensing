@@ -14,6 +14,7 @@
 #define EVENT_OUTCOME_LOW_MOTION_THRESHOLD 0.20f
 #define EVENT_OUTCOME_PRESENCE_THRESHOLD 0.60f
 #define EVENT_OUTCOME_PRESENCE_DELTA_THRESHOLD 0.15f
+#define EVENT_OUTCOME_RECOVERY_PRESENCE_TOLERANCE 0.10f
 #define EVENT_OUTCOME_REQUIRED_RATIO 0.80f
 
 typedef enum {
@@ -71,6 +72,7 @@ typedef struct {
     uint32_t low_motion_ms;
     uint32_t healthy_ms;
     bool baseline_locked;
+    bool recovery_motion_seen;
     float frozen_baseline_presence;
     float post_presence_sum;
     event_outcome_summary_t latest;

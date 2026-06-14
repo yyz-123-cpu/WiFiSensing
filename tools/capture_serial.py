@@ -120,6 +120,34 @@ _OUTCOME_REASONS = {
 _OUTCOME_STATES = {"IDLE", "VERIFYING"}
 _FUSION_OUTCOME_VERDICTS = _OUTCOME_VERDICTS | {"NONE"}
 _FUSION_OUTCOME_REASONS = _OUTCOME_REASONS | {"NONE", "COLLECTING"}
+_INTEGER_FIELDS = {
+    "node",
+    "tx_pps",
+    "send_failures",
+    "overflows",
+    "frames",
+    "active",
+    "stale",
+    "offline",
+    "impact_nodes",
+    "degraded",
+    "ingress_overflows",
+    "decode_errors",
+    "rejected_features",
+    "schema",
+    "episode_id",
+    "device_ms",
+    "duration_ms",
+    "motion_duration_ms",
+    "impact_nodes_peak",
+    "baseline_samples",
+    "outcome_episode_id",
+}
+_OUTCOME_REASON_BY_VERDICT = {
+    "FALL_LIKE_OUTCOME": {"PERSISTENT_CHANGE_AND_STILLNESS"},
+    "RECOVERED_OR_UNCHANGED": {"NO_PERSISTENT_CHANGE"},
+    "INSUFFICIENT_EVIDENCE": {"POOR_NODE_HEALTH", "BASELINE_NOT_READY"},
+}
 _INTEGER_PATTERN = re.compile(r"[+-]?\d+")
 _FLOAT_PATTERN = re.compile(
     r"[+-]?(?:(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)"
@@ -136,6 +164,18 @@ def _convert_value(value):
     except (ValueError, OverflowError):
         return None
     return value
+
+
+def _is_number(value):
+    return isinstance(value, (int, float))
+
+
+def _is_ratio(value):
+    return _is_number(value) and 0.0 <= value <= 1.0
+
+
+def _valid_outcome_pair(verdict, reason):
+    return reason in _OUTCOME_REASON_BY_VERDICT.get(verdict, ())
 
 
 def parse_line(line):
@@ -171,6 +211,8 @@ def parse_line(line):
         return None
     if any(not isinstance(event.get(field), str) for field in required & _STRING_FIELDS):
         return None
+    if any(not isinstance(event.get(field), int) for field in event.keys() & _INTEGER_FIELDS):
+        return None
     if event["type"] == "FUSION":
         if event["state"] not in _FUSION_STATES or event["degraded"] not in (0, 1):
             return None
@@ -184,14 +226,33 @@ def parse_line(line):
             if not outcome_fields.issubset(event):
                 return None
             if (
-                not isinstance(event["outcome_episode_id"], (int, float))
+                event["outcome_episode_id"] < 0
                 or event["outcome_state"] not in _OUTCOME_STATES
                 or event["outcome_verdict"] not in _FUSION_OUTCOME_VERDICTS
                 or event["outcome_reason"] not in _FUSION_OUTCOME_REASONS
             ):
                 return None
+            if event["outcome_state"] == "VERIFYING":
+                if (
+                    event["outcome_episode_id"] == 0
+                    or event["outcome_verdict"] != "NONE"
+                    or event["outcome_reason"] != "COLLECTING"
+                ):
+                    return None
+            elif event["outcome_episode_id"] == 0:
+                if (
+                    event["outcome_verdict"] != "NONE"
+                    or event["outcome_reason"] != "NONE"
+                ):
+                    return None
+            elif not _valid_outcome_pair(
+                event["outcome_verdict"], event["outcome_reason"]
+            ):
+                return None
     if event["type"] == "EVENT":
         if event["schema"] != 1 or event["event"] not in _EVENT_NAMES:
+            return None
+        if event["episode_id"] <= 0 or event["device_ms"] < 0:
             return None
         if event["event"] == "EPISODE_START":
             if event.get("trigger") not in _EPISODE_TRIGGERS:
@@ -240,6 +301,11 @@ def parse_line(line):
                 for field in start_required
             ):
                 return None
+            if (
+                not _is_ratio(event["baseline_presence"])
+                or event["baseline_samples"] < 0
+            ):
+                return None
         else:
             outcome_required = {
                 "outcome",
@@ -267,6 +333,17 @@ def parse_line(line):
             if any(
                 not isinstance(event.get(field), str)
                 for field in outcome_required & _STRING_FIELDS
+            ):
+                return None
+            if (
+                not _valid_outcome_pair(event["outcome"], event["reason"])
+                or event["duration_ms"] < 0
+                or event["baseline_samples"] < 0
+                or not _is_ratio(event["baseline_presence"])
+                or not _is_ratio(event["post_presence_avg"])
+                or not -1.0 <= event["presence_delta"] <= 1.0
+                or not _is_ratio(event["low_motion_ratio"])
+                or not _is_ratio(event["healthy_ratio"])
             ):
                 return None
 

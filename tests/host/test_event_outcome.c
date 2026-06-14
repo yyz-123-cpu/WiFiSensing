@@ -222,12 +222,13 @@ static void test_long_update_gap_is_not_counted_as_healthy_stillness(void)
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, summary.low_motion_ratio);
 }
 
-static void test_fall_like_outcome_locks_baseline_until_recovery_motion(void)
+static void test_fall_like_outcome_requires_return_to_baseline_before_unlock(void)
 {
     event_outcome_verifier_t verifier;
     event_outcome_summary_t summary;
     const event_outcome_observation_t fallen = observation(0.10f, 0.75f, 3U);
-    const event_outcome_observation_t recovery = observation(0.30f, 0.75f, 3U);
+    const event_outcome_observation_t motion = observation(0.30f, 0.75f, 3U);
+    const event_outcome_observation_t recovered = observation(0.10f, 0.47f, 3U);
     uint32_t now_ms;
 
     event_outcome_init(&verifier);
@@ -248,13 +249,52 @@ static void test_fall_like_outcome_locks_baseline_until_recovery_motion(void)
 
     now_ms += EVENT_OUTCOME_BASELINE_WINDOW * 2U * 100U;
     TEST_ASSERT_FALSE(
-        event_outcome_update(&verifier, &recovery, now_ms + 100U, &summary));
+        event_outcome_update(&verifier, &motion, now_ms + 100U, &summary));
     TEST_ASSERT_FALSE(event_outcome_update(
         &verifier,
         &fallen,
         now_ms + 100U + EVENT_OUTCOME_BASELINE_HOLDOFF_MS,
         &summary));
-    TEST_ASSERT_TRUE(event_outcome_baseline_presence(&verifier) > 0.47f);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.47f,
+                             event_outcome_baseline_presence(&verifier));
+    TEST_ASSERT_EQUAL_INT(EVENT_OUTCOME_BASELINE_MIN_SAMPLES,
+                          event_outcome_baseline_samples(&verifier));
+
+    now_ms += 100U + EVENT_OUTCOME_BASELINE_HOLDOFF_MS;
+    TEST_ASSERT_FALSE(
+        event_outcome_update(&verifier, &motion, now_ms + 100U, &summary));
+    TEST_ASSERT_FALSE(event_outcome_update(
+        &verifier,
+        &recovered,
+        now_ms + 100U + EVENT_OUTCOME_BASELINE_HOLDOFF_MS,
+        &summary));
+    TEST_ASSERT_EQUAL_INT(EVENT_OUTCOME_BASELINE_MIN_SAMPLES + 1U,
+                          event_outcome_baseline_samples(&verifier));
+}
+
+static void test_locked_baseline_recovery_holdoff_handles_time_wrap(void)
+{
+    event_outcome_verifier_t verifier;
+    event_outcome_summary_t summary;
+    const event_outcome_observation_t motion = observation(0.30f, 0.47f, 3U);
+    const event_outcome_observation_t recovered = observation(0.10f, 0.47f, 3U);
+    const uint32_t start_ms = UINT32_MAX - UINT32_C(1000);
+
+    event_outcome_init(&verifier);
+    verifier.baseline_locked = true;
+    verifier.baseline_samples = EVENT_OUTCOME_BASELINE_MIN_SAMPLES;
+    verifier.baseline_sum =
+        0.47f * (float)EVENT_OUTCOME_BASELINE_MIN_SAMPLES;
+
+    TEST_ASSERT_FALSE(
+        event_outcome_update(&verifier, &motion, start_ms, &summary));
+    TEST_ASSERT_FALSE(event_outcome_update(
+        &verifier,
+        &recovered,
+        start_ms + EVENT_OUTCOME_BASELINE_HOLDOFF_MS,
+        &summary));
+    TEST_ASSERT_EQUAL_INT(EVENT_OUTCOME_BASELINE_MIN_SAMPLES + 1U,
+                          event_outcome_baseline_samples(&verifier));
 }
 
 int main(void)
@@ -267,7 +307,8 @@ int main(void)
     test_missing_baseline_is_insufficient_evidence();
     test_verification_completes_across_time_wrap();
     test_long_update_gap_is_not_counted_as_healthy_stillness();
-    test_fall_like_outcome_locks_baseline_until_recovery_motion();
+    test_fall_like_outcome_requires_return_to_baseline_before_unlock();
+    test_locked_baseline_recovery_holdoff_handles_time_wrap();
 
     return test_finish();
 }

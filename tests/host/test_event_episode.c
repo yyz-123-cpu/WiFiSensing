@@ -189,6 +189,22 @@ static void test_motion_duration_is_longest_continuous_run(void)
     TEST_ASSERT_EQUAL_INT(200, summary.motion_duration_ms);
 }
 
+static void test_long_gap_does_not_create_continuous_motion(void)
+{
+    event_episode_tracker_t tracker;
+    event_episode_summary_t summary;
+    event_episode_observation_t motion = observation(0.40f, 0.10f, 0U);
+    event_episode_observation_t motion_impact = observation(0.40f, 0.80f, 3U);
+
+    event_episode_init(&tracker);
+    TEST_ASSERT_FALSE(event_episode_update(&tracker, &motion, 1000U, &summary));
+    TEST_ASSERT_TRUE(
+        event_episode_update(&tracker, &motion_impact, 6000U, &summary));
+
+    TEST_ASSERT_EQUAL_INT(0, summary.motion_duration_ms);
+    TEST_ASSERT_EQUAL_INT(3, summary.max_impact_nodes);
+}
+
 static void test_time_wrap_closes_quiet_episode(void)
 {
     event_episode_tracker_t tracker;
@@ -213,6 +229,7 @@ int main(void)
     test_peak_order_is_correct_across_time_wrap();
     test_ambiguous_episode_closes_at_maximum_duration();
     test_motion_duration_is_longest_continuous_run();
+    test_long_gap_does_not_create_continuous_motion();
     test_time_wrap_closes_quiet_episode();
 
     return test_finish();
