@@ -91,3 +91,16 @@ target_include_directories(test_event_episode PRIVATE
 target_link_libraries(test_event_episode PRIVATE m)
 
 add_test(NAME event_episode COMMAND test_event_episode)
+
+add_executable(test_event_outcome
+    test_event_outcome.c
+    ../../firmware/components/event_outcome/event_outcome.c
+)
+
+target_include_directories(test_event_outcome PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/event_outcome/include"
+)
+
+target_link_libraries(test_event_outcome PRIVATE m)
+
+add_test(NAME event_outcome COMMAND test_event_outcome)
