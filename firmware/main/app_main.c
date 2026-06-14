@@ -1,5 +1,6 @@
 #include "csi_receiver.h"
 #include "event_episode.h"
+#include "event_outcome.h"
 #include "esp_err.h"
 #include "esp_wifi.h"
 #include "fall_detector.h"
@@ -49,6 +50,7 @@ typedef struct {
     feature_ingress_queue_t ingress;
     fusion_core_t fusion;
     event_episode_tracker_t event_episode;
+    event_outcome_verifier_t event_outcome;
     fall_detector_t fall_detector;
     uint8_t expected_macs[FUSION_NODE_COUNT][RADIO_LINK_MAC_LENGTH];
     bool expected_mac_configured[FUSION_NODE_COUNT];
@@ -123,6 +125,7 @@ static void coordinator_runtime_init(coordinator_runtime_t *runtime)
     feature_ingress_queue_init(&runtime->ingress);
     fusion_core_init(&runtime->fusion);
     event_episode_init(&runtime->event_episode);
+    event_outcome_init(&runtime->event_outcome);
     fall_detector_init(&runtime->fall_detector);
     for (size_t index = 0; index < FUSION_NODE_COUNT; index++) {
         runtime->expected_mac_configured[index] =
@@ -246,6 +249,40 @@ static void coordinator_report_episode_end(const event_episode_summary_t *summar
            (double)summary->node_impact_peak[2]);
 }
 
+static void coordinator_report_outcome_start(
+    const event_outcome_verifier_t *verifier,
+    uint32_t now_ms)
+{
+    printf("EVENT,schema=1,event=OUTCOME_START,episode_id=%" PRIu32
+           ",device_ms=%" PRIu32 ",baseline_presence=%.2f"
+           ",baseline_samples=%" PRIu32 "\n",
+           event_outcome_active_episode_id(verifier),
+           now_ms,
+           (double)event_outcome_baseline_presence(verifier),
+           event_outcome_baseline_samples(verifier));
+}
+
+static void coordinator_report_outcome_end(const event_outcome_summary_t *summary,
+                                           uint32_t now_ms)
+{
+    printf("EVENT,schema=1,event=OUTCOME_END,episode_id=%" PRIu32
+           ",device_ms=%" PRIu32 ",outcome=%s,reason=%s"
+           ",duration_ms=%" PRIu32 ",baseline_presence=%.2f"
+           ",baseline_samples=%" PRIu32 ",post_presence_avg=%.2f"
+           ",presence_delta=%.2f,low_motion_ratio=%.2f,healthy_ratio=%.2f\n",
+           summary->episode_id,
+           now_ms,
+           event_outcome_verdict_name(summary->verdict),
+           event_outcome_reason_name(summary->reason),
+           summary->duration_ms,
+           (double)summary->baseline_presence,
+           summary->baseline_samples,
+           (double)summary->post_presence_avg,
+           (double)summary->presence_delta,
+           (double)summary->low_motion_ratio,
+           (double)summary->healthy_ratio);
+}
+
 static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
                                               uint32_t now_ms)
 {
@@ -285,6 +322,30 @@ static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
     const bool episode_started =
         previous_episode_state == EVENT_EPISODE_IDLE &&
         event_episode_state(&runtime->event_episode) == EVENT_EPISODE_ACTIVE;
+    if (previous_episode_state == EVENT_EPISODE_ACTIVE ||
+        event_episode_state(&runtime->event_episode) == EVENT_EPISODE_ACTIVE ||
+        episode_completed) {
+        event_outcome_note_disturbance(&runtime->event_outcome, now_ms);
+    }
+
+    const bool outcome_started =
+        episode_completed &&
+        event_outcome_begin(&runtime->event_outcome,
+                            completed_episode.id,
+                            completed_episode.motion_peak,
+                            completed_episode.max_impact_nodes,
+                            now_ms);
+    const event_outcome_observation_t outcome_observation = {
+        .motion = snapshot.motion,
+        .presence = snapshot.presence,
+        .active_nodes = snapshot.active_nodes,
+    };
+    event_outcome_summary_t completed_outcome;
+    const bool outcome_completed =
+        event_outcome_update(&runtime->event_outcome,
+                             &outcome_observation,
+                             now_ms,
+                             &completed_outcome);
     const uint32_t episode_id =
         episode_completed ? completed_episode.id
                           : event_episode_active_id(&runtime->event_episode);
@@ -298,17 +359,35 @@ static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
                        EVENT_EPISODE_ACTIVE
                    ? EVENT_EPISODE_REASON_COLLECTING
                    : EVENT_EPISODE_REASON_NONE);
+    const uint32_t outcome_episode_id =
+        outcome_completed
+            ? completed_outcome.episode_id
+            : event_outcome_active_episode_id(&runtime->event_outcome);
+    const event_outcome_verdict_t outcome_verdict =
+        outcome_completed ? completed_outcome.verdict
+                          : EVENT_OUTCOME_VERDICT_NONE;
+    const event_outcome_reason_t outcome_reason =
+        outcome_completed
+            ? completed_outcome.reason
+            : (event_outcome_state(&runtime->event_outcome) ==
+                       EVENT_OUTCOME_VERIFYING
+                   ? EVENT_OUTCOME_REASON_COLLECTING
+                   : EVENT_OUTCOME_REASON_NONE);
 
     if (episode_started) {
         coordinator_report_episode_start(&runtime->event_episode,
                                          &episode_observation,
                                          now_ms);
     }
+    if (outcome_started) {
+        coordinator_report_outcome_start(&runtime->event_outcome, now_ms);
+    }
 
     printf("FUSION,motion=%.2f,presence=%.2f,impact=%.2f,active=%u,stale=%u"
            ",offline=%u,impact_nodes=%u,degraded=%u,state=%s"
            ",device_ms=%" PRIu32 ",episode_id=%" PRIu32 ",episode=%s"
-           ",verdict=%s,reason=%s\n",
+           ",verdict=%s,reason=%s,outcome_episode_id=%" PRIu32
+           ",outcome_state=%s,outcome_verdict=%s,outcome_reason=%s\n",
            (double)snapshot.motion,
            (double)snapshot.presence,
            (double)snapshot.impact,
@@ -322,10 +401,17 @@ static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
            episode_id,
            event_episode_state_name(event_episode_state(&runtime->event_episode)),
            event_episode_verdict_name(report_verdict),
-           event_episode_reason_name(report_reason));
+           event_episode_reason_name(report_reason),
+           outcome_episode_id,
+           event_outcome_state_name(event_outcome_state(&runtime->event_outcome)),
+           event_outcome_verdict_name(outcome_verdict),
+           event_outcome_reason_name(outcome_reason));
 
     if (episode_completed) {
         coordinator_report_episode_end(&completed_episode, now_ms);
+    }
+    if (outcome_completed) {
+        coordinator_report_outcome_end(&completed_outcome, now_ms);
     }
 }
 

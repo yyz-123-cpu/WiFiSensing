@@ -68,6 +68,12 @@ _NUMERIC_FIELDS = {
     "node2_impact_peak",
     "node3_motion_peak",
     "node3_impact_peak",
+    "baseline_presence",
+    "baseline_samples",
+    "post_presence_avg",
+    "presence_delta",
+    "low_motion_ratio",
+    "healthy_ratio",
 }
 _STRING_FIELDS = {
     "role",
@@ -78,6 +84,7 @@ _STRING_FIELDS = {
     "close_reason",
     "verdict",
     "reason",
+    "outcome",
 }
 _FUSION_STATES = {
     "NORMAL",
@@ -85,7 +92,7 @@ _FUSION_STATES = {
     "POST_IMPACT_VERIFY",
     "FALL_SUSPECTED",
 }
-_EPISODE_EVENTS = {"EPISODE_START", "EPISODE_END"}
+_EVENT_NAMES = {"EPISODE_START", "EPISODE_END", "OUTCOME_START", "OUTCOME_END"}
 _EPISODE_TRIGGERS = {"MOTION", "IMPACT_CONSENSUS", "MOTION_AND_IMPACT"}
 _EPISODE_CLOSE_REASONS = {"QUIET", "MAX_DURATION"}
 _EPISODE_VERDICTS = {"UNKNOWN", "SUSTAINED_MOTION", "IMPACT_LIKE"}
@@ -94,6 +101,17 @@ _EPISODE_REASONS = {
     "MOTION_PEAK_BEFORE_IMPACT",
     "IMPACT_PRECEDES_MOTION",
     "AMBIGUOUS_SHAPE",
+}
+_OUTCOME_VERDICTS = {
+    "FALL_LIKE_OUTCOME",
+    "RECOVERED_OR_UNCHANGED",
+    "INSUFFICIENT_EVIDENCE",
+}
+_OUTCOME_REASONS = {
+    "PERSISTENT_CHANGE_AND_STILLNESS",
+    "NO_PERSISTENT_CHANGE",
+    "POOR_NODE_HEALTH",
+    "BASELINE_NOT_READY",
 }
 _INTEGER_PATTERN = re.compile(r"[+-]?\d+")
 _FLOAT_PATTERN = re.compile(
@@ -150,12 +168,12 @@ def parse_line(line):
         if event["state"] not in _FUSION_STATES or event["degraded"] not in (0, 1):
             return None
     if event["type"] == "EVENT":
-        if event["schema"] != 1 or event["event"] not in _EPISODE_EVENTS:
+        if event["schema"] != 1 or event["event"] not in _EVENT_NAMES:
             return None
         if event["event"] == "EPISODE_START":
             if event.get("trigger") not in _EPISODE_TRIGGERS:
                 return None
-        else:
+        elif event["event"] == "EPISODE_END":
             end_required = {
                 "close_reason",
                 "verdict",
@@ -190,6 +208,41 @@ def parse_line(line):
             if any(
                 not isinstance(event.get(field), str)
                 for field in end_required & _STRING_FIELDS
+            ):
+                return None
+        elif event["event"] == "OUTCOME_START":
+            start_required = {"baseline_presence", "baseline_samples"}
+            if not start_required.issubset(event) or any(
+                not isinstance(event.get(field), (int, float))
+                for field in start_required
+            ):
+                return None
+        else:
+            outcome_required = {
+                "outcome",
+                "reason",
+                "duration_ms",
+                "baseline_presence",
+                "post_presence_avg",
+                "presence_delta",
+                "low_motion_ratio",
+                "healthy_ratio",
+            }
+            if not outcome_required.issubset(event):
+                return None
+            if (
+                event["outcome"] not in _OUTCOME_VERDICTS
+                or event["reason"] not in _OUTCOME_REASONS
+            ):
+                return None
+            if any(
+                not isinstance(event.get(field), (int, float))
+                for field in outcome_required & _NUMERIC_FIELDS
+            ):
+                return None
+            if any(
+                not isinstance(event.get(field), str)
+                for field in outcome_required & _STRING_FIELDS
             ):
                 return None
 

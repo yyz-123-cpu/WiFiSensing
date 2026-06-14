@@ -103,6 +103,32 @@ class ParseLineTests(unittest.TestCase):
         self.assertEqual(event["reason"], "MOTION_PEAK_BEFORE_IMPACT")
         self.assertEqual(event["peak_delta_ms"], -600)
 
+    def test_parses_event_outcome_start_line(self):
+        event = parse_line(
+            "EVENT,schema=1,event=OUTCOME_START,episode_id=42,device_ms=2000,"
+            "baseline_presence=0.47,baseline_samples=50"
+        )
+
+        self.assertEqual(event["event"], "OUTCOME_START")
+        self.assertEqual(event["episode_id"], 42)
+        self.assertEqual(event["baseline_presence"], 0.47)
+        self.assertEqual(event["baseline_samples"], 50)
+
+    def test_parses_event_outcome_end_line(self):
+        event = parse_line(
+            "EVENT,schema=1,event=OUTCOME_END,episode_id=42,device_ms=12000,"
+            "outcome=FALL_LIKE_OUTCOME,"
+            "reason=PERSISTENT_CHANGE_AND_STILLNESS,duration_ms=10000,"
+            "baseline_presence=0.47,post_presence_avg=0.75,presence_delta=0.28,"
+            "low_motion_ratio=0.98,healthy_ratio=1.00"
+        )
+
+        self.assertEqual(event["event"], "OUTCOME_END")
+        self.assertEqual(event["outcome"], "FALL_LIKE_OUTCOME")
+        self.assertEqual(event["reason"], "PERSISTENT_CHANGE_AND_STILLNESS")
+        self.assertEqual(event["presence_delta"], 0.28)
+        self.assertEqual(event["low_motion_ratio"], 0.98)
+
     def test_ignores_unstructured_log_line(self):
         self.assertIsNone(parse_line("I (123) wifi: started"))
 
@@ -145,6 +171,16 @@ class ParseLineTests(unittest.TestCase):
             "node1_motion_peak=garbage,node1_impact_peak=0.9,"
             "node2_motion_peak=0.2,node2_impact_peak=0.8,"
             "node3_motion_peak=0.2,node3_impact_peak=0.7",
+            "EVENT,schema=1,event=OUTCOME_START,episode_id=1,device_ms=100,"
+            "baseline_presence=0.5",
+            "EVENT,schema=1,event=OUTCOME_END,episode_id=1,device_ms=100,"
+            "outcome=BAD_OUTCOME,reason=NO_PERSISTENT_CHANGE,duration_ms=10000,"
+            "baseline_presence=0.5,post_presence_avg=0.5,presence_delta=0.0,"
+            "low_motion_ratio=1.0,healthy_ratio=1.0",
+            "EVENT,schema=1,event=OUTCOME_END,episode_id=1,device_ms=100,"
+            "outcome=RECOVERED_OR_UNCHANGED,reason=BAD_REASON,duration_ms=10000,"
+            "baseline_presence=0.5,post_presence_avg=0.5,presence_delta=0.0,"
+            "low_motion_ratio=1.0,healthy_ratio=1.0",
         ]
 
         for line in malformed_lines:
