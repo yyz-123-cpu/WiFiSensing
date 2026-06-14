@@ -322,9 +322,7 @@ static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
     const bool episode_started =
         previous_episode_state == EVENT_EPISODE_IDLE &&
         event_episode_state(&runtime->event_episode) == EVENT_EPISODE_ACTIVE;
-    if (previous_episode_state == EVENT_EPISODE_ACTIVE ||
-        event_episode_state(&runtime->event_episode) == EVENT_EPISODE_ACTIVE ||
-        episode_completed) {
+    if (snapshot.motion >= EVENT_OUTCOME_LOW_MOTION_THRESHOLD) {
         event_outcome_note_disturbance(&runtime->event_outcome, now_ms);
     }
 
@@ -333,6 +331,7 @@ static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
         event_outcome_begin(&runtime->event_outcome,
                             completed_episode.id,
                             completed_episode.motion_peak,
+                            completed_episode.motion_duration_ms,
                             completed_episode.max_impact_nodes,
                             now_ms);
     const event_outcome_observation_t outcome_observation = {

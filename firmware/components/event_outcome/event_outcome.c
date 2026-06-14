@@ -83,12 +83,14 @@ static void event_outcome_push_baseline(event_outcome_verifier_t *verifier,
 bool event_outcome_begin(event_outcome_verifier_t *verifier,
                          uint32_t episode_id,
                          float motion_peak,
+                         uint32_t motion_duration_ms,
                          uint8_t impact_nodes_peak,
                          uint32_t now_ms)
 {
     if (verifier == NULL || verifier->state != EVENT_OUTCOME_IDLE ||
         event_outcome_clamp_score(motion_peak) <
             EVENT_OUTCOME_ELIGIBLE_MOTION_THRESHOLD ||
+        motion_duration_ms < EVENT_OUTCOME_ELIGIBLE_MOTION_MS ||
         impact_nodes_peak < 2U) {
         return false;
     }

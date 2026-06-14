@@ -8,7 +8,8 @@
 #define EVENT_OUTCOME_BASELINE_MIN_SAMPLES 20U
 #define EVENT_OUTCOME_BASELINE_HOLDOFF_MS UINT32_C(3000)
 #define EVENT_OUTCOME_VERIFY_MS UINT32_C(10000)
-#define EVENT_OUTCOME_ELIGIBLE_MOTION_THRESHOLD 0.20f
+#define EVENT_OUTCOME_ELIGIBLE_MOTION_THRESHOLD 0.30f
+#define EVENT_OUTCOME_ELIGIBLE_MOTION_MS UINT32_C(1500)
 #define EVENT_OUTCOME_LOW_MOTION_THRESHOLD 0.20f
 #define EVENT_OUTCOME_PRESENCE_THRESHOLD 0.60f
 #define EVENT_OUTCOME_PRESENCE_DELTA_THRESHOLD 0.15f
@@ -79,6 +80,7 @@ void event_outcome_note_disturbance(event_outcome_verifier_t *verifier,
 bool event_outcome_begin(event_outcome_verifier_t *verifier,
                          uint32_t episode_id,
                          float motion_peak,
+                         uint32_t motion_duration_ms,
                          uint8_t impact_nodes_peak,
                          uint32_t now_ms);
 bool event_outcome_update(event_outcome_verifier_t *verifier,

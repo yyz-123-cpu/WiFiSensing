@@ -63,9 +63,13 @@ static void test_null_safety_and_ineligible_episode(void)
     TEST_ASSERT_FALSE(event_outcome_update(NULL, &quiet, 0U, &summary));
     TEST_ASSERT_FALSE(event_outcome_update(&verifier, NULL, 0U, &summary));
     TEST_ASSERT_FALSE(event_outcome_update(&verifier, &quiet, 0U, NULL));
-    TEST_ASSERT_FALSE(event_outcome_begin(NULL, 1U, 0.40f, 3U, 0U));
-    TEST_ASSERT_FALSE(event_outcome_begin(&verifier, 1U, 0.19f, 3U, 0U));
-    TEST_ASSERT_FALSE(event_outcome_begin(&verifier, 1U, 0.40f, 1U, 0U));
+    TEST_ASSERT_FALSE(event_outcome_begin(NULL, 1U, 0.40f, 2000U, 3U, 0U));
+    TEST_ASSERT_FALSE(
+        event_outcome_begin(&verifier, 1U, 0.29f, 2000U, 3U, 0U));
+    TEST_ASSERT_FALSE(
+        event_outcome_begin(&verifier, 1U, 0.40f, 1400U, 3U, 0U));
+    TEST_ASSERT_FALSE(
+        event_outcome_begin(&verifier, 1U, 0.40f, 2000U, 1U, 0U));
     event_outcome_note_disturbance(NULL, 0U);
     event_outcome_init(NULL);
 }
@@ -102,8 +106,10 @@ static void test_hand_wave_recovers_or_leaves_environment_unchanged(void)
 
     event_outcome_init(&verifier);
     now_ms = acquire_baseline(&verifier, 0.55f, 4000U);
-    TEST_ASSERT_TRUE(event_outcome_begin(&verifier, 7U, 0.40f, 3U, now_ms));
-    TEST_ASSERT_FALSE(event_outcome_begin(&verifier, 8U, 0.50f, 3U, now_ms));
+    TEST_ASSERT_TRUE(
+        event_outcome_begin(&verifier, 7U, 0.40f, 3100U, 3U, now_ms));
+    TEST_ASSERT_FALSE(
+        event_outcome_begin(&verifier, 8U, 0.50f, 3100U, 3U, now_ms));
     summary = finish_verification(&verifier, &post, now_ms);
 
     TEST_ASSERT_EQUAL_INT(EVENT_OUTCOME_VERDICT_RECOVERED_OR_UNCHANGED,
@@ -125,7 +131,8 @@ static void test_bottle_fall_becomes_fall_like_outcome(void)
 
     event_outcome_init(&verifier);
     now_ms = acquire_baseline(&verifier, 0.47f, 4000U);
-    TEST_ASSERT_TRUE(event_outcome_begin(&verifier, 42U, 0.36f, 3U, now_ms));
+    TEST_ASSERT_TRUE(
+        event_outcome_begin(&verifier, 42U, 0.36f, 2500U, 3U, now_ms));
     summary = finish_verification(&verifier, &post, now_ms);
 
     TEST_ASSERT_EQUAL_INT(EVENT_OUTCOME_VERDICT_FALL_LIKE_OUTCOME,
@@ -151,7 +158,8 @@ static void test_poor_node_health_is_insufficient_evidence(void)
 
     event_outcome_init(&verifier);
     now_ms = acquire_baseline(&verifier, 0.47f, 4000U);
-    TEST_ASSERT_TRUE(event_outcome_begin(&verifier, 9U, 0.40f, 2U, now_ms));
+    TEST_ASSERT_TRUE(
+        event_outcome_begin(&verifier, 9U, 0.40f, 2500U, 2U, now_ms));
     summary = finish_verification(&verifier, &post, now_ms);
 
     TEST_ASSERT_EQUAL_INT(EVENT_OUTCOME_VERDICT_INSUFFICIENT_EVIDENCE,
@@ -167,7 +175,8 @@ static void test_missing_baseline_is_insufficient_evidence(void)
     const event_outcome_observation_t post = observation(0.10f, 0.75f, 3U);
 
     event_outcome_init(&verifier);
-    TEST_ASSERT_TRUE(event_outcome_begin(&verifier, 11U, 0.40f, 3U, 1000U));
+    TEST_ASSERT_TRUE(
+        event_outcome_begin(&verifier, 11U, 0.40f, 2500U, 3U, 1000U));
     summary = finish_verification(&verifier, &post, 1000U);
 
     TEST_ASSERT_EQUAL_INT(EVENT_OUTCOME_VERDICT_INSUFFICIENT_EVIDENCE,
@@ -184,7 +193,8 @@ static void test_verification_completes_across_time_wrap(void)
     const uint32_t start_ms = UINT32_MAX - UINT32_C(5000);
 
     event_outcome_init(&verifier);
-    TEST_ASSERT_TRUE(event_outcome_begin(&verifier, 12U, 0.40f, 3U, start_ms));
+    TEST_ASSERT_TRUE(
+        event_outcome_begin(&verifier, 12U, 0.40f, 2500U, 3U, start_ms));
     summary = finish_verification(&verifier, &post, start_ms);
 
     TEST_ASSERT_EQUAL_INT(EVENT_OUTCOME_VERIFY_MS, summary.duration_ms);
