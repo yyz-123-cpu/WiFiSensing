@@ -181,16 +181,6 @@ static void event_episode_complete(event_episode_tracker_t *tracker,
 
     if (summary.max_impact_nodes < 2U) {
         summary.reason = EVENT_EPISODE_REASON_NO_IMPACT_CONSENSUS;
-    } else if (tracker->motion_evidence_seen && tracker->impact_evidence_seen &&
-               summary.peak_delta_ms <= -EVENT_EPISODE_PEAK_ORDER_MS) {
-        summary.verdict = EVENT_EPISODE_VERDICT_SUSTAINED_MOTION;
-        summary.reason = EVENT_EPISODE_REASON_MOTION_PEAK_BEFORE_IMPACT;
-    } else if (tracker->motion_evidence_seen && tracker->impact_evidence_seen &&
-               summary.peak_delta_ms >= 0 &&
-               summary.node_ratio_median >=
-                   EVENT_EPISODE_IMPACT_RATIO_THRESHOLD) {
-        summary.verdict = EVENT_EPISODE_VERDICT_IMPACT_LIKE;
-        summary.reason = EVENT_EPISODE_REASON_IMPACT_PRECEDES_MOTION;
     }
 
     tracker->latest = summary;

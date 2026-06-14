@@ -54,7 +54,7 @@ static void test_init_null_safety_and_quiet_observations(void)
     event_episode_init(NULL);
 }
 
-static void test_motion_peak_before_impact_is_sustained_motion(void)
+static void test_motion_peak_before_impact_remains_unknown(void)
 {
     event_episode_tracker_t tracker;
     event_episode_summary_t summary;
@@ -79,9 +79,8 @@ static void test_motion_peak_before_impact_is_sustained_motion(void)
     TEST_ASSERT_FALSE(event_episode_update(&tracker, &value, 1800U, &summary));
     TEST_ASSERT_TRUE(event_episode_update(&tracker, &value, 2500U, &summary));
 
-    TEST_ASSERT_EQUAL_INT(EVENT_EPISODE_VERDICT_SUSTAINED_MOTION, summary.verdict);
-    TEST_ASSERT_EQUAL_INT(EVENT_EPISODE_REASON_MOTION_PEAK_BEFORE_IMPACT,
-                          summary.reason);
+    TEST_ASSERT_EQUAL_INT(EVENT_EPISODE_VERDICT_UNKNOWN, summary.verdict);
+    TEST_ASSERT_EQUAL_INT(EVENT_EPISODE_REASON_AMBIGUOUS_SHAPE, summary.reason);
     TEST_ASSERT_EQUAL_INT(-600, summary.peak_delta_ms);
     TEST_ASSERT_EQUAL_INT(3, summary.max_impact_nodes);
     TEST_ASSERT_EQUAL_INT(EVENT_EPISODE_CLOSE_QUIET, summary.close_reason);
@@ -91,7 +90,7 @@ static void test_motion_peak_before_impact_is_sustained_motion(void)
     TEST_ASSERT_EQUAL_INT(0, event_episode_active_id(&tracker));
 }
 
-static void test_impact_peak_before_motion_is_impact_like(void)
+static void test_impact_peak_before_motion_remains_unknown(void)
 {
     event_episode_tracker_t tracker;
     event_episode_summary_t summary;
@@ -111,9 +110,8 @@ static void test_impact_peak_before_motion_is_impact_like(void)
     TEST_ASSERT_FALSE(event_episode_update(&tracker, &value, 1600U, &summary));
     TEST_ASSERT_TRUE(event_episode_update(&tracker, &value, 2300U, &summary));
 
-    TEST_ASSERT_EQUAL_INT(EVENT_EPISODE_VERDICT_IMPACT_LIKE, summary.verdict);
-    TEST_ASSERT_EQUAL_INT(EVENT_EPISODE_REASON_IMPACT_PRECEDES_MOTION,
-                          summary.reason);
+    TEST_ASSERT_EQUAL_INT(EVENT_EPISODE_VERDICT_UNKNOWN, summary.verdict);
+    TEST_ASSERT_EQUAL_INT(EVENT_EPISODE_REASON_AMBIGUOUS_SHAPE, summary.reason);
     TEST_ASSERT_EQUAL_INT(500, summary.peak_delta_ms);
     TEST_ASSERT_TRUE(summary.node_ratio_median >= 0.55f);
 }
@@ -152,7 +150,8 @@ static void test_peak_order_is_correct_across_time_wrap(void)
     TEST_ASSERT_FALSE(event_episode_update(&tracker, &quiet, start + 500U, &summary));
     TEST_ASSERT_TRUE(event_episode_update(&tracker, &quiet, start + 1200U, &summary));
 
-    TEST_ASSERT_EQUAL_INT(EVENT_EPISODE_VERDICT_SUSTAINED_MOTION, summary.verdict);
+    TEST_ASSERT_EQUAL_INT(EVENT_EPISODE_VERDICT_UNKNOWN, summary.verdict);
+    TEST_ASSERT_EQUAL_INT(EVENT_EPISODE_REASON_AMBIGUOUS_SHAPE, summary.reason);
     TEST_ASSERT_EQUAL_INT(-400, summary.peak_delta_ms);
 }
 
@@ -208,8 +207,8 @@ static void test_time_wrap_closes_quiet_episode(void)
 int main(void)
 {
     test_init_null_safety_and_quiet_observations();
-    test_motion_peak_before_impact_is_sustained_motion();
-    test_impact_peak_before_motion_is_impact_like();
+    test_motion_peak_before_impact_remains_unknown();
+    test_impact_peak_before_motion_remains_unknown();
     test_impact_without_motion_is_unknown();
     test_peak_order_is_correct_across_time_wrap();
     test_ambiguous_episode_closes_at_maximum_duration();
