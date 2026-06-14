@@ -32,42 +32,42 @@ tools/
 
 ## Task 1: Pure-C Outcome Verifier
 
-- [ ] Add failing host tests for baseline holdoff, hand-wave recovery,
+- [x] Add failing host tests for baseline holdoff, hand-wave recovery,
   bottle-fall persistent change, poor health, missing baseline, null safety,
   and timer wraparound.
-- [ ] Run the focused host target and verify RED because `event_outcome` does
+- [x] Run the focused host target and verify RED because `event_outcome` does
   not exist.
-- [ ] Implement the minimal bounded-memory verifier and string-name helpers.
-- [ ] Run focused, ordinary, and strict host tests and verify GREEN.
-- [ ] Commit the pure-C component.
+- [x] Implement the minimal bounded-memory verifier and string-name helpers.
+- [x] Run focused, ordinary, and strict host tests and verify GREEN.
+- [x] Commit the pure-C component.
 
 ## Task 2: Conservative Episode Semantics
 
-- [ ] Change existing episode tests so peak ordering no longer produces
+- [x] Change existing episode tests so peak ordering no longer produces
   `SUSTAINED_MOTION` or `IMPACT_LIKE`.
-- [ ] Run the focused event-episode test and verify RED.
-- [ ] Make shape-only completed episodes conservatively `UNKNOWN` while
+- [x] Run the focused event-episode test and verify RED.
+- [x] Make shape-only completed episodes conservatively `UNKNOWN` while
   preserving all measured shape fields.
-- [ ] Run ordinary and strict host tests and verify GREEN.
-- [ ] Commit the semantic correction.
+- [x] Run ordinary and strict host tests and verify GREEN.
+- [x] Commit the semantic correction.
 
 ## Task 3: Coordinator And Capture Integration
 
-- [ ] Add failing Python parser tests for valid and malformed `OUTCOME_START`
+- [x] Add failing Python parser tests for valid and malformed `OUTCOME_START`
   and `OUTCOME_END` records.
-- [ ] Run Python tests and verify RED.
-- [ ] Integrate `event_outcome` into the coordinator and emit structured
+- [x] Run Python tests and verify RED.
+- [x] Integrate `event_outcome` into the coordinator and emit structured
   outcome records tied to `episode_id`.
-- [ ] Extend strict serial parsing for outcome records without changing
+- [x] Extend strict serial parsing for outcome records without changing
   protocol v1.
-- [ ] Run host and Python tests and verify GREEN.
-- [ ] Commit the integration.
+- [x] Run host and Python tests and verify GREEN.
+- [x] Commit the integration.
 
 ## Task 4: Build And Hardware Gate
 
-- [ ] Build the coordinator with ESP-IDF v5.5.1 from the ASCII detached
+- [x] Build the coordinator with ESP-IDF v5.5.1 from the ASCII detached
   worktree and record image size and hash.
-- [ ] Review the final diff for bounded memory, timer wraparound, conservative
+- [x] Review the final diff for bounded memory, timer wraparound, conservative
   verdict behavior, and parser strictness.
 - [ ] Flash only COM3 after explicit operator readiness.
 - [ ] Run empty-scene, hand-wave, and bottle-fall controlled captures with the

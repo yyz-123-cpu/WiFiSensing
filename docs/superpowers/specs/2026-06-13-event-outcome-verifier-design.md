@@ -29,11 +29,26 @@ The verifier has two states:
 - `VERIFYING`: bind to one eligible completed episode and collect ten seconds
   of post-event presence, motion, and node-health evidence.
 
-Every active episode refreshes a three-second baseline holdoff. This prevents
-short quiet gaps inside a physical action from contaminating the pre-event
-baseline. An eligible outcome candidate must contain both real motion evidence
-and multi-node impact consensus. New candidates are ignored while one outcome
-is being verified.
+Every fused observation with motion at or above 0.20 refreshes a three-second
+baseline holdoff. This prevents short quiet gaps inside a physical action from
+contaminating the pre-event baseline without letting noisy impact-only
+episodes permanently block baseline acquisition.
+
+An eligible outcome candidate must have a motion peak at or above 0.30, at
+least 1500 ms of continuous motion, and multi-node impact consensus. These
+gates exclude all candidates in the recorded empty-scene sample while
+retaining the cue-aligned hand-wave and bottle-fall episodes. New candidates
+are ignored while one outcome is being verified.
+
+Episode motion runs and outcome verification accept at most 250 ms between
+valid evidence samples. Longer scheduling or serial stalls remain visible in
+elapsed time but cannot fabricate sustained motion or healthy low-motion
+evidence.
+
+After a `FALL_LIKE_OUTCOME`, baseline learning remains locked so the changed
+scene cannot silently become the new normal. The frozen normal baseline
+remains available for later outcome checks, including after the object is
+restored, but learning resumes only when the coordinator is reinitialized.
 
 ## Verdicts
 
