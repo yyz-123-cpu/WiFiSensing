@@ -203,6 +203,32 @@ class ParseLineTests(unittest.TestCase):
         self.assertEqual(event["local_verdict"], "NONE")
         self.assertEqual(event["local_reason"], "COLLECTING")
 
+    def test_parses_fusion_node_telemetry_as_a_complete_group(self):
+        event = parse_line(
+            "FUSION,motion=0.15,presence=0.75,impact=0.45,active=3,stale=0,"
+            "offline=0,impact_nodes=2,degraded=0,state=POST_IMPACT_VERIFY,"
+            "node1_motion=0.10,node1_presence=0.20,node1_impact=0.30,node1_weight=0.80,"
+            "node2_motion=0.20,node2_presence=0.90,node2_impact=0.40,node2_weight=0.70,"
+            "node3_motion=0.30,node3_presence=0.10,node3_impact=0.20,node3_weight=0.60"
+        )
+
+        self.assertEqual(event["node2_presence"], 0.9)
+        self.assertEqual(event["node3_weight"], 0.6)
+
+    def test_rejects_partial_or_out_of_range_fusion_node_telemetry(self):
+        base = (
+            "FUSION,motion=0.15,presence=0.75,impact=0.45,active=3,stale=0,"
+            "offline=0,impact_nodes=2,degraded=0,state=NORMAL,"
+        )
+        telemetry = (
+            "node1_motion=0.10,node1_presence=0.20,node1_impact=0.30,node1_weight=0.80,"
+            "node2_motion=0.20,node2_presence=0.90,node2_impact=0.40,node2_weight=0.70,"
+            "node3_motion=0.30,node3_presence=0.10,node3_impact=0.20,node3_weight=0.60"
+        )
+
+        self.assertIsNone(parse_line(base + "node1_presence=0.20"))
+        self.assertIsNone(parse_line(base + telemetry.replace("node2_weight=0.70", "node2_weight=1.20")))
+
     def test_parses_fusion_idle_and_completed_local_states(self):
         idle = parse_line(
             "FUSION,motion=0.10,presence=0.47,impact=0.10,active=3,stale=0,"

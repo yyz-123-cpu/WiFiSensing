@@ -78,6 +78,18 @@ _NUMERIC_FIELDS = {
     "local_id",
     "local_node",
     "persistent_ratio",
+    "node1_motion",
+    "node1_presence",
+    "node1_impact",
+    "node1_weight",
+    "node2_motion",
+    "node2_presence",
+    "node2_impact",
+    "node2_weight",
+    "node3_motion",
+    "node3_presence",
+    "node3_impact",
+    "node3_weight",
 }
 _STRING_FIELDS = {
     "role",
@@ -276,6 +288,16 @@ def parse_line(line):
     if event["type"] == "FUSION":
         if event["state"] not in _FUSION_STATES or event["degraded"] not in (0, 1):
             return None
+        node_telemetry_fields = {
+            f"node{node}_{metric}"
+            for node in range(1, 4)
+            for metric in ("motion", "presence", "impact", "weight")
+        }
+        if node_telemetry_fields & event.keys():
+            if not node_telemetry_fields.issubset(event):
+                return None
+            if any(not _is_ratio(event[field]) for field in node_telemetry_fields):
+                return None
         outcome_fields = {
             "outcome_episode_id",
             "outcome_state",

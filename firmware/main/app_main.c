@@ -473,7 +473,11 @@ static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
     }
 
     printf("FUSION,motion=%.2f,presence=%.2f,impact=%.2f,active=%u,stale=%u"
-           ",offline=%u,impact_nodes=%u,degraded=%u,state=%s"
+           ",offline=%u,impact_nodes=%u,degraded=%u"
+           ",node1_motion=%.2f,node1_presence=%.2f,node1_impact=%.2f,node1_weight=%.2f"
+           ",node2_motion=%.2f,node2_presence=%.2f,node2_impact=%.2f,node2_weight=%.2f"
+           ",node3_motion=%.2f,node3_presence=%.2f,node3_impact=%.2f,node3_weight=%.2f"
+           ",state=%s"
            ",device_ms=%" PRIu32 ",episode_id=%" PRIu32 ",episode=%s"
            ",verdict=%s,reason=%s,outcome_episode_id=%" PRIu32
            ",outcome_state=%s,outcome_verdict=%s,outcome_reason=%s"
@@ -487,6 +491,18 @@ static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
            (unsigned int)snapshot.offline_nodes,
            (unsigned int)snapshot.impact_nodes,
            snapshot.degraded ? 1U : 0U,
+           (double)snapshot.node_motion[0],
+           (double)snapshot.node_presence[0],
+           (double)snapshot.node_impact[0],
+           (double)snapshot.node_weight[0],
+           (double)snapshot.node_motion[1],
+           (double)snapshot.node_presence[1],
+           (double)snapshot.node_impact[1],
+           (double)snapshot.node_weight[1],
+           (double)snapshot.node_motion[2],
+           (double)snapshot.node_presence[2],
+           (double)snapshot.node_impact[2],
+           (double)snapshot.node_weight[2],
            coordinator_fall_state_name(state),
            now_ms,
            episode_id,

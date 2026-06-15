@@ -41,6 +41,7 @@ def _initial_node(node_id: str) -> dict:
         "last_response_ms": None,
         "map_weight": 0.0,
         "available": False,
+        "transport_active": False,
     }
 
 
@@ -100,7 +101,10 @@ class DashboardState:
     def snapshot(self, now_ms: int) -> dict:
         source = dict(self._source)
         last_data_ms = source.get("last_data_ms")
-        source["stale"] = last_data_ms is None or now_ms - last_data_ms > STALE_AFTER_MS
+        replay_complete = source.get("mode") == "replay" and source.get("state") == "stopped"
+        source["stale"] = last_data_ms is None or (
+            not replay_complete and now_ms - last_data_ms > STALE_AFTER_MS
+        )
         source["data_age_ms"] = None if last_data_ms is None else max(0, now_ms - last_data_ms)
 
         nodes = deepcopy(self._nodes)
@@ -175,6 +179,32 @@ class DashboardState:
     def _apply_fusion(self, data: dict, received_at_ms: int) -> None:
         self._fusion = deepcopy(data)
         self._fusion_history.append({"received_at_ms": received_at_ms, **deepcopy(data)})
+        all_links_active = (
+            data.get("active") == len(SCENE["nodes"])
+            and data.get("stale", 0) == 0
+            and data.get("offline", 0) == 0
+        )
+        for node in self._nodes.values():
+            node["transport_active"] = all_links_active
+        for node_id in SCENE["nodes"]:
+            prefix = f"node{node_id}_"
+            fields = {
+                "motion": data.get(f"{prefix}motion"),
+                "presence": data.get(f"{prefix}presence"),
+                "impact": data.get(f"{prefix}impact"),
+            }
+            weight = data.get(f"{prefix}weight")
+            if not all(isinstance(value, (int, float)) for value in fields.values()):
+                continue
+            node = self._nodes[node_id]
+            node["response"] = fields
+            node["last_response_ms"] = received_at_ms
+            node["health"] = {"quality": weight if isinstance(weight, (int, float)) else 0.0}
+            node["last_health_ms"] = received_at_ms
+            node["transport_active"] = bool(isinstance(weight, (int, float)) and weight > 0.0)
+            self._node_histories[node_id].append(
+                {"received_at_ms": received_at_ms, **deepcopy(fields)}
+            )
 
     def _apply_event(self, data: dict, received_at_ms: int) -> None:
         event = {"received_at_ms": received_at_ms, **deepcopy(data)}

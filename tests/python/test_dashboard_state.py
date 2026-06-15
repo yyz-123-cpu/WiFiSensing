@@ -101,6 +101,32 @@ class DashboardStateTests(unittest.TestCase):
         self.assertEqual(snapshot["audience_verdict"], "感知数据不可用")
         self.assertEqual(snapshot["engineering_verdict"], "LOCAL_PERSISTENT_CHANGE")
 
+    def test_completed_replay_keeps_final_historical_verdict_visible(self):
+        state = DashboardState()
+        state.apply(message("fusion", 1_000, motion=0.05, presence=0.2, impact=0.1))
+        state.apply(
+            message(
+                "event",
+                1_100,
+                event="LOCAL_CHANGE_END",
+                outcome="LOCAL_PERSISTENT_CHANGE",
+                node=2,
+            )
+        )
+        state.apply(
+            message(
+                "source_state",
+                1_200,
+                state="stopped",
+                mode="replay",
+            )
+        )
+
+        snapshot = state.snapshot(10_000)
+
+        self.assertFalse(snapshot["source"]["stale"])
+        self.assertEqual(snapshot["audience_verdict"], "检测到局部状态改变")
+
     def test_unhealthy_or_stale_nodes_have_zero_map_weight(self):
         state = DashboardState()
         state.apply(
@@ -140,6 +166,59 @@ class DashboardStateTests(unittest.TestCase):
         self.assertGreater(fresh["nodes"]["1"]["map_weight"], 0)
         self.assertEqual(fresh["nodes"]["2"]["map_weight"], 0)
         self.assertEqual(stale["nodes"]["1"]["map_weight"], 0)
+
+    def test_fusion_node_telemetry_drives_spatial_map_without_receiver_health_lines(self):
+        state = DashboardState()
+        state.apply(
+            message(
+                "fusion",
+                1_000,
+                motion=0.1,
+                presence=0.4,
+                impact=0.2,
+                node1_motion=0.05,
+                node1_presence=0.2,
+                node1_impact=0.1,
+                node1_weight=0.8,
+                node2_motion=0.2,
+                node2_presence=0.9,
+                node2_impact=0.3,
+                node2_weight=0.7,
+                node3_motion=0.1,
+                node3_presence=0.1,
+                node3_impact=0.1,
+                node3_weight=0.0,
+            )
+        )
+
+        snapshot = state.snapshot(1_100)
+
+        self.assertEqual(snapshot["nodes"]["2"]["response"]["presence"], 0.9)
+        self.assertEqual(snapshot["nodes"]["2"]["map_weight"], 0.7)
+        self.assertEqual(snapshot["nodes"]["3"]["map_weight"], 0)
+        self.assertEqual(len(snapshot["histories"]["nodes"]["2"]), 1)
+
+    def test_legacy_three_active_node_fusion_marks_transport_without_faking_map_data(self):
+        state = DashboardState()
+        state.apply(
+            message(
+                "fusion",
+                1_000,
+                motion=0.1,
+                presence=0.4,
+                impact=0.2,
+                active=3,
+                stale=0,
+                offline=0,
+            )
+        )
+
+        snapshot = state.snapshot(1_100)
+
+        self.assertTrue(snapshot["nodes"]["1"]["transport_active"])
+        self.assertTrue(snapshot["nodes"]["2"]["transport_active"])
+        self.assertTrue(snapshot["nodes"]["3"]["transport_active"])
+        self.assertEqual(snapshot["nodes"]["2"]["map_weight"], 0)
 
     def test_histories_and_events_are_bounded(self):
         state = DashboardState()
