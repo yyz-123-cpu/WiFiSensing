@@ -34,6 +34,7 @@ typedef struct {
     float presence;
     float impact;
     float node_motion[FUSION_NODE_COUNT];
+    float node_presence[FUSION_NODE_COUNT];
     float node_impact[FUSION_NODE_COUNT];
     float total_weight;
     uint8_t active_nodes;

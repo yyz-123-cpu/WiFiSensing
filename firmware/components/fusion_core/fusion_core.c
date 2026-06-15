@@ -106,6 +106,7 @@ void fusion_core_snapshot(const fusion_core_t *core,
         const float impact = fusion_clamp_score(feature->impact_score);
 
         snapshot->node_motion[node_id - 1U] = motion;
+        snapshot->node_presence[node_id - 1U] = presence;
         snapshot->node_impact[node_id - 1U] = impact;
         if (weight <= 0.0f) {
             continue;
