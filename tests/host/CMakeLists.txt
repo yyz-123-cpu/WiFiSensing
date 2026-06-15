@@ -104,3 +104,16 @@ target_include_directories(test_event_outcome PRIVATE
 target_link_libraries(test_event_outcome PRIVATE m)
 
 add_test(NAME event_outcome COMMAND test_event_outcome)
+
+add_executable(test_local_change
+    test_local_change.c
+    ../../firmware/components/local_change/local_change.c
+)
+
+target_include_directories(test_local_change PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/local_change/include"
+)
+
+target_link_libraries(test_local_change PRIVATE m)
+
+add_test(NAME local_change COMMAND test_local_change)
