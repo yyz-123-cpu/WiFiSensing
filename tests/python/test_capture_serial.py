@@ -129,6 +129,34 @@ class ParseLineTests(unittest.TestCase):
         self.assertEqual(event["presence_delta"], 0.28)
         self.assertEqual(event["low_motion_ratio"], 0.98)
 
+    def test_parses_event_local_change_start_line(self):
+        event = parse_line(
+            "EVENT,schema=1,event=LOCAL_CHANGE_START,local_id=1,node=3,"
+            "device_ms=1000,baseline_presence=0.20,baseline_samples=50"
+        )
+
+        self.assertEqual(event["event"], "LOCAL_CHANGE_START")
+        self.assertEqual(event["local_id"], 1)
+        self.assertEqual(event["node"], 3)
+        self.assertEqual(event["baseline_presence"], 0.2)
+        self.assertEqual(event["baseline_samples"], 50)
+
+    def test_parses_event_local_change_end_line(self):
+        event = parse_line(
+            "EVENT,schema=1,event=LOCAL_CHANGE_END,local_id=1,node=3,"
+            "device_ms=11000,outcome=LOCAL_PERSISTENT_CHANGE,"
+            "reason=PERSISTENT_NODE_CHANGE_AND_STILLNESS,duration_ms=10000,"
+            "baseline_presence=0.20,baseline_samples=50,post_presence_avg=1.00,"
+            "presence_delta=0.80,persistent_ratio=1.00,low_motion_ratio=1.00,"
+            "healthy_ratio=1.00"
+        )
+
+        self.assertEqual(event["event"], "LOCAL_CHANGE_END")
+        self.assertEqual(event["local_id"], 1)
+        self.assertEqual(event["node"], 3)
+        self.assertEqual(event["outcome"], "LOCAL_PERSISTENT_CHANGE")
+        self.assertEqual(event["persistent_ratio"], 1.0)
+
     def test_parses_fusion_outcome_fields_as_a_complete_group(self):
         event = parse_line(
             "FUSION,motion=0.15,presence=0.75,impact=0.45,active=3,stale=0,"
@@ -160,6 +188,40 @@ class ParseLineTests(unittest.TestCase):
         self.assertEqual(idle["outcome_episode_id"], 0)
         self.assertEqual(completed["outcome_episode_id"], 42)
         self.assertEqual(completed["outcome_verdict"], "FALL_LIKE_OUTCOME")
+
+    def test_parses_fusion_local_fields_as_a_complete_group(self):
+        event = parse_line(
+            "FUSION,motion=0.15,presence=0.75,impact=0.45,active=3,stale=0,"
+            "offline=0,impact_nodes=2,degraded=0,state=POST_IMPACT_VERIFY,"
+            "local_id=1,local_state=VERIFYING,local_node=3,"
+            "local_verdict=NONE,local_reason=COLLECTING"
+        )
+
+        self.assertEqual(event["local_id"], 1)
+        self.assertEqual(event["local_state"], "VERIFYING")
+        self.assertEqual(event["local_node"], 3)
+        self.assertEqual(event["local_verdict"], "NONE")
+        self.assertEqual(event["local_reason"], "COLLECTING")
+
+    def test_parses_fusion_idle_and_completed_local_states(self):
+        idle = parse_line(
+            "FUSION,motion=0.10,presence=0.47,impact=0.10,active=3,stale=0,"
+            "offline=0,impact_nodes=0,degraded=0,state=NORMAL,"
+            "local_id=0,local_state=IDLE,local_node=0,"
+            "local_verdict=NONE,local_reason=NONE"
+        )
+        completed = parse_line(
+            "FUSION,motion=0.10,presence=0.75,impact=0.10,active=3,stale=0,"
+            "offline=0,impact_nodes=0,degraded=0,state=NORMAL,"
+            "local_id=1,local_state=IDLE,local_node=3,"
+            "local_verdict=LOCAL_PERSISTENT_CHANGE,"
+            "local_reason=PERSISTENT_NODE_CHANGE_AND_STILLNESS"
+        )
+
+        self.assertEqual(idle["local_id"], 0)
+        self.assertEqual(idle["local_node"], 0)
+        self.assertEqual(completed["local_id"], 1)
+        self.assertEqual(completed["local_verdict"], "LOCAL_PERSISTENT_CHANGE")
 
     def test_ignores_unstructured_log_line(self):
         self.assertIsNone(parse_line("I (123) wifi: started"))
@@ -262,6 +324,52 @@ class ParseLineTests(unittest.TestCase):
             "duration_ms=10000,baseline_presence=0.5,baseline_samples=20,"
             "post_presence_avg=0.5,presence_delta=0.0,low_motion_ratio=0.5,"
             "healthy_ratio=1.0",
+            "EVENT,schema=1,event=LOCAL_CHANGE_START,local_id=1,node=0,"
+            "device_ms=100,baseline_presence=0.2,baseline_samples=50",
+            "EVENT,schema=1,event=LOCAL_CHANGE_START,local_id=1,node=4,"
+            "device_ms=100,baseline_presence=0.2,baseline_samples=50",
+            "EVENT,schema=1,event=LOCAL_CHANGE_START,local_id=1,node=1.5,"
+            "device_ms=100,baseline_presence=0.2,baseline_samples=50",
+            "EVENT,schema=1,event=LOCAL_CHANGE_START,local_id=1,node=3,"
+            "device_ms=100,baseline_presence=0.2",
+            "EVENT,schema=1,event=LOCAL_CHANGE_END,local_id=1,node=3,"
+            "device_ms=11000,outcome=LOCAL_PERSISTENT_CHANGE,"
+            "reason=PERSISTENT_NODE_CHANGE_AND_STILLNESS,duration_ms=10000,"
+            "baseline_presence=0.2,baseline_samples=50,post_presence_avg=1.0,"
+            "presence_delta=0.8,low_motion_ratio=1.0,healthy_ratio=1.0",
+            "EVENT,schema=1,event=LOCAL_CHANGE_END,local_id=1,node=3,"
+            "device_ms=11000,outcome=LOCAL_PERSISTENT_CHANGE,"
+            "reason=NO_PERSISTENT_CHANGE,duration_ms=10000,"
+            "baseline_presence=0.2,baseline_samples=50,post_presence_avg=1.0,"
+            "presence_delta=0.8,persistent_ratio=1.0,low_motion_ratio=1.0,"
+            "healthy_ratio=1.0",
+            "EVENT,schema=1,event=LOCAL_CHANGE_END,local_id=1,node=3,"
+            "device_ms=11000,outcome=LOCAL_PERSISTENT_CHANGE,"
+            "reason=PERSISTENT_NODE_CHANGE_AND_STILLNESS,duration_ms=10000,"
+            "baseline_presence=0.2,baseline_samples=50,post_presence_avg=1e999,"
+            "presence_delta=0.8,persistent_ratio=1.0,low_motion_ratio=1.0,"
+            "healthy_ratio=1.0",
+            "FUSION,motion=0.1,presence=0.5,impact=0.4,active=3,stale=0,"
+            "offline=0,impact_nodes=2,degraded=0,state=NORMAL,"
+            "local_id=1,local_state=VERIFYING,local_node=3,"
+            "local_verdict=NONE",
+            "FUSION,motion=0.1,presence=0.5,impact=0.4,active=3,stale=0,"
+            "offline=0,impact_nodes=2,degraded=0,state=NORMAL,"
+            "local_id=0,local_state=VERIFYING,local_node=3,"
+            "local_verdict=NONE,local_reason=COLLECTING",
+            "FUSION,motion=0.1,presence=0.5,impact=0.4,active=3,stale=0,"
+            "offline=0,impact_nodes=2,degraded=0,state=NORMAL,"
+            "local_id=1,local_state=VERIFYING,local_node=0,"
+            "local_verdict=NONE,local_reason=COLLECTING",
+            "FUSION,motion=0.1,presence=0.5,impact=0.4,active=3,stale=0,"
+            "offline=0,impact_nodes=2,degraded=0,state=NORMAL,"
+            "local_id=0,local_state=IDLE,local_node=0,"
+            "local_verdict=NONE,local_reason=COLLECTING",
+            "FUSION,motion=0.1,presence=0.5,impact=0.4,active=3,stale=0,"
+            "offline=0,impact_nodes=2,degraded=0,state=NORMAL,"
+            "local_id=1,local_state=IDLE,local_node=3,"
+            "local_verdict=LOCAL_PERSISTENT_CHANGE,"
+            "local_reason=NO_PERSISTENT_CHANGE",
         ]
 
         for line in malformed_lines:

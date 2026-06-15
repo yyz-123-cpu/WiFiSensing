@@ -29,7 +29,7 @@ _REQUIRED_FIELDS = {
         "degraded",
         "state",
     },
-    "EVENT": {"schema", "event", "episode_id", "device_ms"},
+    "EVENT": {"schema", "event", "device_ms"},
 }
 _NUMERIC_FIELDS = {
     "node",
@@ -75,6 +75,9 @@ _NUMERIC_FIELDS = {
     "low_motion_ratio",
     "healthy_ratio",
     "outcome_episode_id",
+    "local_id",
+    "local_node",
+    "persistent_ratio",
 }
 _STRING_FIELDS = {
     "role",
@@ -89,6 +92,9 @@ _STRING_FIELDS = {
     "outcome_state",
     "outcome_verdict",
     "outcome_reason",
+    "local_state",
+    "local_verdict",
+    "local_reason",
 }
 _FUSION_STATES = {
     "NORMAL",
@@ -96,7 +102,14 @@ _FUSION_STATES = {
     "POST_IMPACT_VERIFY",
     "FALL_SUSPECTED",
 }
-_EVENT_NAMES = {"EPISODE_START", "EPISODE_END", "OUTCOME_START", "OUTCOME_END"}
+_EVENT_NAMES = {
+    "EPISODE_START",
+    "EPISODE_END",
+    "OUTCOME_START",
+    "OUTCOME_END",
+    "LOCAL_CHANGE_START",
+    "LOCAL_CHANGE_END",
+}
 _EPISODE_TRIGGERS = {"MOTION", "IMPACT_CONSENSUS", "MOTION_AND_IMPACT"}
 _EPISODE_CLOSE_REASONS = {"QUIET", "MAX_DURATION"}
 _EPISODE_VERDICTS = {"UNKNOWN", "SUSTAINED_MOTION", "IMPACT_LIKE"}
@@ -120,6 +133,20 @@ _OUTCOME_REASONS = {
 _OUTCOME_STATES = {"IDLE", "VERIFYING"}
 _FUSION_OUTCOME_VERDICTS = _OUTCOME_VERDICTS | {"NONE"}
 _FUSION_OUTCOME_REASONS = _OUTCOME_REASONS | {"NONE", "COLLECTING"}
+_LOCAL_VERDICTS = {
+    "LOCAL_PERSISTENT_CHANGE",
+    "RECOVERED_OR_UNCHANGED",
+    "INSUFFICIENT_EVIDENCE",
+}
+_LOCAL_REASONS = {
+    "PERSISTENT_NODE_CHANGE_AND_STILLNESS",
+    "NO_PERSISTENT_CHANGE",
+    "POOR_NODE_HEALTH",
+    "BASELINE_NOT_READY",
+}
+_LOCAL_STATES = {"IDLE", "VERIFYING"}
+_FUSION_LOCAL_VERDICTS = _LOCAL_VERDICTS | {"NONE"}
+_FUSION_LOCAL_REASONS = _LOCAL_REASONS | {"NONE", "COLLECTING"}
 _INTEGER_FIELDS = {
     "node",
     "tx_pps",
@@ -142,9 +169,16 @@ _INTEGER_FIELDS = {
     "impact_nodes_peak",
     "baseline_samples",
     "outcome_episode_id",
+    "local_id",
+    "local_node",
 }
 _OUTCOME_REASON_BY_VERDICT = {
     "FALL_LIKE_OUTCOME": {"PERSISTENT_CHANGE_AND_STILLNESS"},
+    "RECOVERED_OR_UNCHANGED": {"NO_PERSISTENT_CHANGE"},
+    "INSUFFICIENT_EVIDENCE": {"POOR_NODE_HEALTH", "BASELINE_NOT_READY"},
+}
+_LOCAL_REASON_BY_VERDICT = {
+    "LOCAL_PERSISTENT_CHANGE": {"PERSISTENT_NODE_CHANGE_AND_STILLNESS"},
     "RECOVERED_OR_UNCHANGED": {"NO_PERSISTENT_CHANGE"},
     "INSUFFICIENT_EVIDENCE": {"POOR_NODE_HEALTH", "BASELINE_NOT_READY"},
 }
@@ -157,6 +191,7 @@ _UINT32_FIELDS = {
     "impact_nodes_peak",
     "baseline_samples",
     "outcome_episode_id",
+    "local_id",
 }
 _UINT32_MAX = (1 << 32) - 1
 _OUTCOME_BASELINE_MIN_SAMPLES = 20
@@ -188,6 +223,14 @@ def _is_ratio(value):
 
 def _valid_outcome_pair(verdict, reason):
     return reason in _OUTCOME_REASON_BY_VERDICT.get(verdict, ())
+
+
+def _valid_local_pair(verdict, reason):
+    return reason in _LOCAL_REASON_BY_VERDICT.get(verdict, ())
+
+
+def _valid_node(node):
+    return isinstance(node, int) and 1 <= node <= 3
 
 
 def parse_line(line):
@@ -266,10 +309,58 @@ def parse_line(line):
                 event["outcome_verdict"], event["outcome_reason"]
             ):
                 return None
+        local_fields = {
+            "local_id",
+            "local_state",
+            "local_node",
+            "local_verdict",
+            "local_reason",
+        }
+        if local_fields & event.keys():
+            if not local_fields.issubset(event):
+                return None
+            if (
+                event["local_id"] < 0
+                or event["local_node"] < 0
+                or event["local_state"] not in _LOCAL_STATES
+                or event["local_verdict"] not in _FUSION_LOCAL_VERDICTS
+                or event["local_reason"] not in _FUSION_LOCAL_REASONS
+            ):
+                return None
+            if event["local_state"] == "VERIFYING":
+                if (
+                    event["local_id"] == 0
+                    or not _valid_node(event["local_node"])
+                    or event["local_verdict"] != "NONE"
+                    or event["local_reason"] != "COLLECTING"
+                ):
+                    return None
+            elif event["local_id"] == 0:
+                if (
+                    event["local_node"] != 0
+                    or event["local_verdict"] != "NONE"
+                    or event["local_reason"] != "NONE"
+                ):
+                    return None
+            elif (
+                not _valid_node(event["local_node"])
+                or not _valid_local_pair(event["local_verdict"], event["local_reason"])
+            ):
+                return None
     if event["type"] == "EVENT":
         if event["schema"] != 1 or event["event"] not in _EVENT_NAMES:
             return None
-        if event["episode_id"] <= 0 or event["device_ms"] < 0:
+        if event["device_ms"] < 0:
+            return None
+        if event["event"].startswith("LOCAL_CHANGE_"):
+            if (
+                "local_id" not in event
+                or "node" not in event
+                or event["local_id"] <= 0
+                or not _valid_node(event["node"])
+            ):
+                return None
+        elif "episode_id" not in event or event["episode_id"] <= 0:
             return None
         if event["event"] == "EPISODE_START":
             if event.get("trigger") not in _EPISODE_TRIGGERS:
@@ -311,7 +402,7 @@ def parse_line(line):
                 for field in end_required & _STRING_FIELDS
             ):
                 return None
-        elif event["event"] == "OUTCOME_START":
+        elif event["event"] in {"OUTCOME_START", "LOCAL_CHANGE_START"}:
             start_required = {"baseline_presence", "baseline_samples"}
             if not start_required.issubset(event) or any(
                 not isinstance(event.get(field), (int, float))
@@ -323,7 +414,7 @@ def parse_line(line):
                 or event["baseline_samples"] < 0
             ):
                 return None
-        else:
+        elif event["event"] == "OUTCOME_END":
             outcome_required = {
                 "outcome",
                 "reason",
@@ -375,6 +466,54 @@ def parse_line(line):
                     event["reason"] != "BASELINE_NOT_READY"
                     and event["baseline_samples"] < _OUTCOME_BASELINE_MIN_SAMPLES
                 )
+            ):
+                return None
+        else:
+            local_required = {
+                "outcome",
+                "reason",
+                "duration_ms",
+                "baseline_presence",
+                "baseline_samples",
+                "post_presence_avg",
+                "presence_delta",
+                "persistent_ratio",
+                "low_motion_ratio",
+                "healthy_ratio",
+            }
+            if not local_required.issubset(event):
+                return None
+            if (
+                event["outcome"] not in _LOCAL_VERDICTS
+                or event["reason"] not in _LOCAL_REASONS
+            ):
+                return None
+            if any(
+                not isinstance(event.get(field), (int, float))
+                for field in local_required & _NUMERIC_FIELDS
+            ):
+                return None
+            if any(
+                not isinstance(event.get(field), str)
+                for field in local_required & _STRING_FIELDS
+            ):
+                return None
+            if (
+                not _valid_local_pair(event["outcome"], event["reason"])
+                or event["duration_ms"] < 0
+                or event["baseline_samples"] < 0
+                or not _is_ratio(event["baseline_presence"])
+                or not _is_ratio(event["post_presence_avg"])
+                or not -1.0 <= event["presence_delta"] <= 1.0
+                or abs(
+                    event["post_presence_avg"]
+                    - event["baseline_presence"]
+                    - event["presence_delta"]
+                )
+                > 0.02
+                or not _is_ratio(event["persistent_ratio"])
+                or not _is_ratio(event["low_motion_ratio"])
+                or not _is_ratio(event["healthy_ratio"])
             ):
                 return None
 
