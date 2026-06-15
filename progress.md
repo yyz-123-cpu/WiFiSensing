@@ -88,3 +88,20 @@
   node 2 and 3 MACs remain unconfigured until those boards are identified.
 - Next physical gate: flash COM3 and COM4 for the two-board feature-uplink
   proof, then identify and bind the remaining receiver boards.
+
+## 2026-06-15 Phase 2B Dashboard
+
+- Completed the computer/Raspberry Pi upper-computer dashboard with serial
+  reconnect, recording, replay, WebSocket snapshots, event evidence, traces,
+  and an approved low-saturation scientific-instrument UI.
+- Historical replay acceptance passes: upright stable, hand wave returns
+  stable, and bottle fall reports local persistent change at node 2.
+- Added backward-compatible per-node telemetry to coordinator `FUSION` output
+  so the live dashboard can render a truthful qualitative spatial response.
+- Hardened the dashboard for live demonstration: silent streams become stale,
+  slow browsers cannot block serial ingestion, old verdicts clear on
+  authoritative reset/recovery signals, and live recording preserves a raw
+  serial companion file.
+- Python tests pass 81/81; host CTest passes 9/9; ESP-IDF coordinator build
+  passes. No board has been flashed with the Phase 2B image yet.
+- Evidence: `docs/bringup/phase-2b-dashboard-demo-report.md`.

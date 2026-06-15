@@ -159,3 +159,23 @@
     `docs/bringup/phase-2a-hand-motion-negative-diagnostic.md`
 - No physical action is currently requested. Preserve the frozen scene and
   fresh calibration while protocol v2 is designed and implemented.
+
+# Phase 2B Dashboard Checkpoint
+
+- Design: `docs/superpowers/specs/2026-06-15-phase-2b-visualization-design.md`
+- Plan: `docs/superpowers/plans/2026-06-15-phase-2b-upper-computer-dashboard.md`
+- Demo report: `docs/bringup/phase-2b-dashboard-demo-report.md`
+- Upper-computer dashboard, normalization, state reducer, serial reconnect,
+  recording, replay, WebSocket service, and instrument UI are implemented.
+- Python tests pass 81/81; ASCII-worktree host CTest passes 9/9.
+- Historical replay acceptance passes for upright, hand wave, and bottle fall.
+- Independent review fixes are included: periodic stale-aware snapshots,
+  browser-isolated broadcasting, verdict reset handling, aligned spatial
+  interpolation, selected-event trace markers, and raw serial evidence.
+- Commit `b0b3fa8` adds backward-compatible per-node motion, presence, impact,
+  and weight fields to coordinator `FUSION` output.
+- ESP-IDF coordinator build passes at
+  `C:\codex-wifi-build\coordinator-phase2b-b0b3fa8\wifi_sensing.bin`.
+- No board has been flashed with the Phase 2B telemetry image yet.
+- Next physical action must be coordinated with the operator: flash only COM3,
+  then perform live static, wave, and bottle-fall dashboard acceptance.
