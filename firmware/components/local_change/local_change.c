@@ -218,6 +218,11 @@ local_change_state_t local_change_state(
     return verifier == NULL ? LOCAL_CHANGE_IDLE : verifier->state;
 }
 
+uint32_t local_change_active_id(const local_change_verifier_t *verifier)
+{
+    return verifier == NULL ? 0U : verifier->active_id;
+}
+
 uint8_t local_change_active_node(const local_change_verifier_t *verifier)
 {
     return verifier == NULL ? 0U : verifier->active_node;

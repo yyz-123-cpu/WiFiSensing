@@ -69,6 +69,7 @@ static uint32_t start_candidate(local_change_verifier_t *verifier,
     TEST_ASSERT_EQUAL_INT(expected_node, event->summary.node);
     TEST_ASSERT_EQUAL_INT(LOCAL_CHANGE_VERIFYING,
                           local_change_state(verifier));
+    TEST_ASSERT_TRUE(local_change_active_id(verifier) > 0U);
     TEST_ASSERT_EQUAL_INT(expected_node,
                           local_change_active_node(verifier));
     return verifying_ms;
@@ -302,6 +303,7 @@ static void test_null_safety(void)
     memset(&verifier, 0xa5, sizeof(verifier));
     local_change_init(&verifier);
     TEST_ASSERT_EQUAL_INT(LOCAL_CHANGE_IDLE, local_change_state(NULL));
+    TEST_ASSERT_EQUAL_INT(0, local_change_active_id(NULL));
     TEST_ASSERT_EQUAL_INT(0, local_change_active_node(NULL));
     TEST_ASSERT_EQUAL_INT(LOCAL_CHANGE_VERDICT_NONE,
                           local_change_latest(NULL)->verdict);

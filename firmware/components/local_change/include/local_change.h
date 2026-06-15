@@ -100,6 +100,7 @@ bool local_change_update(local_change_verifier_t *verifier,
                          local_change_event_t *event);
 local_change_state_t local_change_state(
     const local_change_verifier_t *verifier);
+uint32_t local_change_active_id(const local_change_verifier_t *verifier);
 uint8_t local_change_active_node(const local_change_verifier_t *verifier);
 const local_change_summary_t *local_change_latest(
     const local_change_verifier_t *verifier);

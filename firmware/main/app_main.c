@@ -9,6 +9,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "fusion_core.h"
+#include "local_change.h"
 #include "radio_link.h"
 #include "sensing_core.h"
 
@@ -33,6 +34,8 @@ _Static_assert(CONFIG_SENSING_MIN_CALIBRATION_PPS > 0, "calibration PPS must be 
 _Static_assert(SENSING_FUSION_REPORT_HZ > 0, "fusion report rate must be nonzero");
 _Static_assert(FUSION_NODE_COUNT == EVENT_EPISODE_NODE_COUNT,
                "fusion and event episode node counts must match");
+_Static_assert(FUSION_NODE_COUNT == LOCAL_CHANGE_NODE_COUNT,
+               "fusion and local change node counts must match");
 
 #if CONFIG_SENSING_ROLE_COORDINATOR
 typedef struct {
@@ -51,6 +54,7 @@ typedef struct {
     fusion_core_t fusion;
     event_episode_tracker_t event_episode;
     event_outcome_verifier_t event_outcome;
+    local_change_verifier_t local_change;
     fall_detector_t fall_detector;
     uint8_t expected_macs[FUSION_NODE_COUNT][RADIO_LINK_MAC_LENGTH];
     bool expected_mac_configured[FUSION_NODE_COUNT];
@@ -126,6 +130,7 @@ static void coordinator_runtime_init(coordinator_runtime_t *runtime)
     fusion_core_init(&runtime->fusion);
     event_episode_init(&runtime->event_episode);
     event_outcome_init(&runtime->event_outcome);
+    local_change_init(&runtime->local_change);
     fall_detector_init(&runtime->fall_detector);
     for (size_t index = 0; index < FUSION_NODE_COUNT; index++) {
         runtime->expected_mac_configured[index] =
@@ -283,6 +288,45 @@ static void coordinator_report_outcome_end(const event_outcome_summary_t *summar
            (double)summary->healthy_ratio);
 }
 
+static void coordinator_report_local_change_start(
+    const local_change_summary_t *summary,
+    uint32_t now_ms)
+{
+    printf("EVENT,schema=1,event=LOCAL_CHANGE_START,local_id=%" PRIu32
+           ",node=%u,device_ms=%" PRIu32 ",baseline_presence=%.2f"
+           ",baseline_samples=%" PRIu32 "\n",
+           summary->id,
+           (unsigned int)summary->node,
+           now_ms,
+           (double)summary->baseline_presence,
+           summary->baseline_samples);
+}
+
+static void coordinator_report_local_change_end(
+    const local_change_summary_t *summary,
+    uint32_t now_ms)
+{
+    printf("EVENT,schema=1,event=LOCAL_CHANGE_END,local_id=%" PRIu32
+           ",node=%u,device_ms=%" PRIu32 ",outcome=%s,reason=%s"
+           ",duration_ms=%" PRIu32 ",baseline_presence=%.2f"
+           ",baseline_samples=%" PRIu32 ",post_presence_avg=%.2f"
+           ",presence_delta=%.2f,persistent_ratio=%.2f"
+           ",low_motion_ratio=%.2f,healthy_ratio=%.2f\n",
+           summary->id,
+           (unsigned int)summary->node,
+           now_ms,
+           local_change_verdict_name(summary->verdict),
+           local_change_reason_name(summary->reason),
+           summary->duration_ms,
+           (double)summary->baseline_presence,
+           summary->baseline_samples,
+           (double)summary->post_presence_avg,
+           (double)summary->presence_delta,
+           (double)summary->persistent_ratio,
+           (double)summary->low_motion_ratio,
+           (double)summary->healthy_ratio);
+}
+
 static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
                                               uint32_t now_ms)
 {
@@ -345,6 +389,23 @@ static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
                              &outcome_observation,
                              now_ms,
                              &completed_outcome);
+    local_change_observation_t local_observation = {
+        .motion = snapshot.motion,
+    };
+    memcpy(local_observation.node_presence,
+           snapshot.node_presence,
+           sizeof(local_observation.node_presence));
+    for (uint8_t node_id = 1U; node_id <= FUSION_NODE_COUNT; node_id++) {
+        local_observation.node_active[node_id - 1U] =
+            fusion_core_node_status(&runtime->fusion, node_id, now_ms) ==
+            FUSION_NODE_ACTIVE;
+    }
+    local_change_event_t local_event;
+    const bool local_event_emitted =
+        local_change_update(&runtime->local_change,
+                            &local_observation,
+                            now_ms,
+                            &local_event);
     const uint32_t episode_id =
         episode_completed ? completed_episode.id
                           : event_episode_active_id(&runtime->event_episode);
@@ -372,6 +433,24 @@ static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
                        EVENT_OUTCOME_VERIFYING
                    ? EVENT_OUTCOME_REASON_COLLECTING
                    : EVENT_OUTCOME_REASON_NONE);
+    const bool local_completed =
+        local_event_emitted && local_event.type == LOCAL_CHANGE_EVENT_END;
+    const uint32_t local_id =
+        local_completed ? local_event.summary.id
+                        : local_change_active_id(&runtime->local_change);
+    const uint8_t local_node =
+        local_completed ? local_event.summary.node
+                        : local_change_active_node(&runtime->local_change);
+    const local_change_verdict_t local_verdict =
+        local_completed ? local_event.summary.verdict
+                        : LOCAL_CHANGE_VERDICT_NONE;
+    const local_change_reason_t local_reason =
+        local_completed
+            ? local_event.summary.reason
+            : (local_change_state(&runtime->local_change) ==
+                       LOCAL_CHANGE_VERIFYING
+                   ? LOCAL_CHANGE_REASON_COLLECTING
+                   : LOCAL_CHANGE_REASON_NONE);
 
     if (episode_started) {
         coordinator_report_episode_start(&runtime->event_episode,
@@ -384,12 +463,17 @@ static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
     if (outcome_started) {
         coordinator_report_outcome_start(&runtime->event_outcome, now_ms);
     }
+    if (local_event_emitted && local_event.type == LOCAL_CHANGE_EVENT_START) {
+        coordinator_report_local_change_start(&local_event.summary, now_ms);
+    }
 
     printf("FUSION,motion=%.2f,presence=%.2f,impact=%.2f,active=%u,stale=%u"
            ",offline=%u,impact_nodes=%u,degraded=%u,state=%s"
            ",device_ms=%" PRIu32 ",episode_id=%" PRIu32 ",episode=%s"
            ",verdict=%s,reason=%s,outcome_episode_id=%" PRIu32
-           ",outcome_state=%s,outcome_verdict=%s,outcome_reason=%s\n",
+           ",outcome_state=%s,outcome_verdict=%s,outcome_reason=%s"
+           ",local_id=%" PRIu32 ",local_state=%s,local_node=%u"
+           ",local_verdict=%s,local_reason=%s\n",
            (double)snapshot.motion,
            (double)snapshot.presence,
            (double)snapshot.impact,
@@ -407,10 +491,18 @@ static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
            outcome_episode_id,
            event_outcome_state_name(event_outcome_state(&runtime->event_outcome)),
            event_outcome_verdict_name(outcome_verdict),
-           event_outcome_reason_name(outcome_reason));
+           event_outcome_reason_name(outcome_reason),
+           local_id,
+           local_change_state_name(local_change_state(&runtime->local_change)),
+           (unsigned int)local_node,
+           local_change_verdict_name(local_verdict),
+           local_change_reason_name(local_reason));
 
     if (outcome_completed) {
         coordinator_report_outcome_end(&completed_outcome, now_ms);
+    }
+    if (local_completed) {
+        coordinator_report_local_change_end(&local_event.summary, now_ms);
     }
 }
 
