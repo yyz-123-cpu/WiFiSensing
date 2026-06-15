@@ -106,6 +106,33 @@ class JsonlRecorder:
         self.close()
 
 
+class RawRecorder:
+    """Append exact serial bytes to a flushed evidence stream."""
+
+    def __init__(self, output) -> None:
+        if isinstance(output, (str, Path)):
+            self._output = Path(output).open("ab")
+            self._owns_output = True
+        else:
+            self._output = output
+            self._owns_output = False
+
+    def write(self, raw_line) -> None:
+        raw_bytes = raw_line if isinstance(raw_line, bytes) else str(raw_line).encode()
+        self._output.write(raw_bytes)
+        self._output.flush()
+
+    def close(self) -> None:
+        if self._owns_output and not self._output.closed:
+            self._output.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback) -> None:
+        self.close()
+
+
 class ReplaySource:
     """Publish an existing capture in timestamp order at a controlled speed."""
 
@@ -247,6 +274,7 @@ class SerialSource:
         sleep: Callable = asyncio.sleep,
         clock_ms: Callable[[], int] = _system_clock_ms,
         recorder: JsonlRecorder | None = None,
+        raw_recorder: RawRecorder | None = None,
     ) -> None:
         if reconnect_delay < 0 or max_reconnect_delay < 0:
             raise ValueError("reconnect delays must not be negative")
@@ -259,6 +287,7 @@ class SerialSource:
         self._sleep = sleep
         self._clock_ms = clock_ms
         self._recorder = recorder
+        self._raw_recorder = raw_recorder
         self._stopped = False
         self._malformed_lines = 0
         self._recording_errors = 0
@@ -287,6 +316,16 @@ class SerialSource:
                         raw_line = await asyncio.to_thread(serial_port.readline)
                         if not raw_line:
                             continue
+                        if self._raw_recorder is not None:
+                            try:
+                                self._raw_recorder.write(raw_line)
+                            except (OSError, ValueError, TypeError) as error:
+                                self._recording_errors += 1
+                                await self._diagnostic(
+                                    publish,
+                                    recording_errors=self._recording_errors,
+                                    error=str(error),
+                                )
                         line = (
                             raw_line.decode("utf-8", errors="replace")
                             if isinstance(raw_line, bytes)

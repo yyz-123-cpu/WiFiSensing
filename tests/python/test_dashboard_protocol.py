@@ -42,6 +42,18 @@ class EnvelopeTests(unittest.TestCase):
                 "event",
                 123500,
             ),
+            (
+                {
+                    "type": "CALIBRATION",
+                    "node": 1,
+                    "status": "ready",
+                    "frames": 3000,
+                    "csi_pps": 100.0,
+                    "overflows": 0,
+                },
+                "calibration",
+                None,
+            ),
         ]
 
         for record, kind, device_ms in cases:
@@ -128,6 +140,16 @@ class NormalizationTests(unittest.TestCase):
                 )
                 self.assertEqual(result["kind"], "health")
                 self.assertNotIn("host_timestamp", result["data"])
+
+    def test_normalize_line_accepts_ready_calibration(self):
+        result = normalize_line(
+            "CALIBRATION,node=1,status=ready,frames=3000,csi_pps=100,overflows=0",
+            source="serial",
+            received_at_ms=12,
+        )
+
+        self.assertEqual(result["kind"], "calibration")
+        self.assertEqual(result["data"]["status"], "ready")
 
     def test_normalizes_record_loaded_from_existing_capture(self):
         capture_path = (

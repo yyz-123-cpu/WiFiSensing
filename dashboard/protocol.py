@@ -7,6 +7,7 @@ SCHEMA_VERSION = 1
 SUPPORTED_SOURCES = frozenset({"serial", "replay"})
 _KINDS = {
     "HEALTH": "health",
+    "CALIBRATION": "calibration",
     "FUSION": "fusion",
     "EVENT": "event",
 }

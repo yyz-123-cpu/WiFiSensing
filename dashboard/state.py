@@ -65,6 +65,7 @@ class DashboardState:
         self._diagnostics: dict = {}
         self._engineering_verdict = "NONE"
         self._verdict_node: int | None = None
+        self._last_device_ms: int | None = None
 
     def apply(self, message: dict) -> None:
         kind = message.get("kind")
@@ -72,10 +73,22 @@ class DashboardState:
         received_at_ms = message.get("received_at_ms")
         if not isinstance(received_at_ms, int):
             return
+        device_ms = message.get("device_ms")
+        if isinstance(device_ms, int):
+            if self._last_device_ms is not None and device_ms < self._last_device_ms:
+                self._clear_verdict()
+            self._last_device_ms = device_ms
 
         if kind == "source_state":
+            previous_state = self._source.get("state")
             self._source.update(data)
             self._source["last_state_ms"] = received_at_ms
+            if (
+                data.get("mode") == "serial"
+                and data.get("state") == "connected"
+                and previous_state in {"reconnecting", "stopped"}
+            ):
+                self._clear_verdict()
             return
         if kind == "diagnostic":
             self._diagnostics.update(data)
@@ -93,10 +106,9 @@ class DashboardState:
         elif kind == "fusion":
             self._apply_fusion(data, received_at_ms)
         elif kind == "event":
-            self._apply_event(data, received_at_ms)
+            self._apply_event(data, received_at_ms, device_ms)
         elif kind == "calibration" and data.get("status") == "ready":
-            self._engineering_verdict = "NONE"
-            self._verdict_node = None
+            self._clear_verdict()
 
     def snapshot(self, now_ms: int) -> dict:
         source = dict(self._source)
@@ -206,8 +218,12 @@ class DashboardState:
                 {"received_at_ms": received_at_ms, **deepcopy(fields)}
             )
 
-    def _apply_event(self, data: dict, received_at_ms: int) -> None:
+    def _apply_event(
+        self, data: dict, received_at_ms: int, device_ms: int | None = None
+    ) -> None:
         event = {"received_at_ms": received_at_ms, **deepcopy(data)}
+        if isinstance(device_ms, int):
+            event["device_ms"] = device_ms
         self._events.appendleft(event)
         name = data.get("event")
         outcome = data.get("outcome")
@@ -217,6 +233,23 @@ class DashboardState:
         elif name == "OUTCOME_END" and outcome == "FALL_LIKE_OUTCOME":
             self._engineering_verdict = "FALL_LIKE_OUTCOME"
             self._verdict_node = data.get("node")
+        elif (
+            name == "LOCAL_CHANGE_END"
+            and outcome in {"RECOVERED_OR_UNCHANGED", "INSUFFICIENT_EVIDENCE"}
+            and self._engineering_verdict == "LOCAL_PERSISTENT_CHANGE"
+            and (self._verdict_node is None or data.get("node") == self._verdict_node)
+        ):
+            self._clear_verdict()
+        elif (
+            name == "OUTCOME_END"
+            and outcome in {"RECOVERED_OR_UNCHANGED", "INSUFFICIENT_EVIDENCE"}
+            and self._engineering_verdict == "FALL_LIKE_OUTCOME"
+        ):
+            self._clear_verdict()
+
+    def _clear_verdict(self) -> None:
+        self._engineering_verdict = "NONE"
+        self._verdict_node = None
 
     def _node(self, node_id) -> dict | None:
         if not isinstance(node_id, int):

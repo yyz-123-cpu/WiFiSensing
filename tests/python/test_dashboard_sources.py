@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from dashboard.sources import JsonlRecorder, ReplaySource, SerialSource
+from dashboard.sources import JsonlRecorder, RawRecorder, ReplaySource, SerialSource
 
 
 def health_record(tx_pps, host_timestamp):
@@ -30,6 +30,16 @@ def write_jsonl(path, records):
 
 
 class FlushCountingBuffer(io.StringIO):
+    def __init__(self):
+        super().__init__()
+        self.flushes = 0
+
+    def flush(self):
+        self.flushes += 1
+        super().flush()
+
+
+class FlushCountingBytesBuffer(io.BytesIO):
     def __init__(self):
         super().__init__()
         self.flushes = 0
@@ -105,6 +115,17 @@ class JsonlRecorderTests(unittest.TestCase):
             records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
             self.assertEqual(records[0], {"existing": True})
             self.assertEqual(records[1]["kind"], "health")
+
+
+class RawRecorderTests(unittest.TestCase):
+    def test_preserves_exact_serial_bytes_and_flushes(self):
+        output = FlushCountingBytesBuffer()
+        recorder = RawRecorder(output)
+
+        recorder.write(b"\xffraw serial\r\n")
+
+        self.assertEqual(output.getvalue(), b"\xffraw serial\r\n")
+        self.assertEqual(output.flushes, 1)
 
 
 class ReplaySourceTests(unittest.IsolatedAsyncioTestCase):
@@ -258,6 +279,30 @@ class SerialSourceTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(serial_port.dtr)
         self.assertFalse(serial_port.rts)
         self.assertTrue(serial_port.closed)
+
+    async def test_raw_recording_preserves_valid_and_malformed_lines(self):
+        raw_output = FlushCountingBytesBuffer()
+        serial_port = FakeSerial([health_line(), b"\xffnot structured\r\n"])
+        published = []
+        source = SerialSource(
+            "COM3",
+            serial_factory=lambda **kwargs: serial_port,
+            raw_recorder=RawRecorder(raw_output),
+            clock_ms=lambda: 100,
+        )
+
+        async def publish(message):
+            published.append(message)
+            if message["kind"] == "diagnostic":
+                source.stop()
+
+        await source.run(publish)
+
+        self.assertEqual(
+            raw_output.getvalue(),
+            health_line() + b"\xffnot structured\r\n",
+        )
+        self.assertEqual(raw_output.flushes, 2)
 
     async def test_reconnect_delay_is_bounded(self):
         sleeps = []

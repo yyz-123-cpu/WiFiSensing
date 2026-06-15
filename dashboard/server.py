@@ -14,25 +14,35 @@ from aiohttp import WSMsgType, web
 from dashboard.state import DashboardState
 
 try:
-    from dashboard.sources import JsonlRecorder, ReplaySource, SerialSource
+    from dashboard.sources import JsonlRecorder, RawRecorder, ReplaySource, SerialSource
 except ModuleNotFoundError:  # Allows isolated service development before sources land.
-    JsonlRecorder = ReplaySource = SerialSource = None
+    JsonlRecorder = RawRecorder = ReplaySource = SerialSource = None
 
 
 STATIC_ROOT = Path(__file__).with_name("static")
 ALLOWED_REPLAY_SPEEDS = frozenset({0.5, 1.0, 2.0, 4.0})
+DEFAULT_SNAPSHOT_INTERVAL = 0.25
+DEFAULT_SOCKET_SEND_TIMEOUT = 0.20
 
 
 def _system_clock_ms() -> int:
     return int(time.time() * 1000)
 
 
-def create_app(*, source, recorder=None, clock_ms=None) -> web.Application:
+def create_app(
+    *,
+    source,
+    recorder=None,
+    clock_ms=None,
+    snapshot_interval=DEFAULT_SNAPSHOT_INTERVAL,
+    socket_send_timeout=DEFAULT_SOCKET_SEND_TIMEOUT,
+) -> web.Application:
     """Create the local dashboard service around one serial or replay source."""
     clock = clock_ms or _system_clock_ms
     state = DashboardState()
     sockets: set[web.WebSocketResponse] = set()
     source_task: asyncio.Task | None = None
+    broadcast_task: asyncio.Task | None = None
 
     state.apply(
         {
@@ -66,14 +76,33 @@ def create_app(*, source, recorder=None, clock_ms=None) -> web.Application:
                         "data": {"recording_error": str(error)},
                     }
                 )
-        dead = []
-        for socket in sockets:
-            try:
-                await socket.send_json(message)
-            except (ConnectionError, RuntimeError):
-                dead.append(socket)
-        for socket in dead:
-            sockets.discard(socket)
+    async def send_snapshot(socket: web.WebSocketResponse, payload: dict) -> bool:
+        try:
+            await asyncio.wait_for(
+                socket.send_json(payload),
+                timeout=socket_send_timeout,
+            )
+            return True
+        except (ConnectionError, RuntimeError, TimeoutError):
+            return False
+
+    async def broadcast_snapshots() -> None:
+        while True:
+            await asyncio.sleep(snapshot_interval)
+            current = tuple(sockets)
+            if not current:
+                continue
+            payload = {
+                "schema": 1,
+                "kind": "snapshot",
+                "data": state.snapshot(clock()),
+            }
+            results = await asyncio.gather(
+                *(send_snapshot(socket, payload) for socket in current)
+            )
+            for socket, sent in zip(current, results):
+                if not sent:
+                    sockets.discard(socket)
 
     async def index(_request: web.Request) -> web.FileResponse:
         return web.FileResponse(STATIC_ROOT / "index.html")
@@ -85,7 +114,13 @@ def create_app(*, source, recorder=None, clock_ms=None) -> web.Application:
         socket = web.WebSocketResponse(heartbeat=20)
         await socket.prepare(request)
         sockets.add(socket)
-        await socket.send_json({"schema": 1, "kind": "snapshot", "data": state.snapshot(clock())})
+        try:
+            await socket.send_json(
+                {"schema": 1, "kind": "snapshot", "data": state.snapshot(clock())}
+            )
+        except (ConnectionError, RuntimeError):
+            sockets.discard(socket)
+            return socket
         try:
             async for incoming in socket:
                 if incoming.type != WSMsgType.TEXT:
@@ -110,16 +145,21 @@ def create_app(*, source, recorder=None, clock_ms=None) -> web.Application:
         return socket
 
     async def start_source(_app: web.Application) -> None:
-        nonlocal source_task
+        nonlocal source_task, broadcast_task
         source_task = asyncio.create_task(source.run(publish), name="dashboard-source")
+        broadcast_task = asyncio.create_task(
+            broadcast_snapshots(), name="dashboard-snapshot-broadcast"
+        )
 
     async def stop_source(_app: web.Application) -> None:
         if callable(getattr(source, "stop", None)):
             source.stop()
-        if source_task is not None:
-            source_task.cancel()
+        for task in (source_task, broadcast_task):
+            if task is None:
+                continue
+            task.cancel()
             try:
-                await source_task
+                await task
             except asyncio.CancelledError:
                 pass
 
@@ -153,7 +193,12 @@ def main(argv=None) -> int:
     else:
         if SerialSource is None:
             raise RuntimeError("dashboard serial source is unavailable")
-        source = SerialSource(args.port)
+        raw_recorder = (
+            RawRecorder(Path(f"{args.record}.raw"))
+            if args.record is not None
+            else None
+        )
+        source = SerialSource(args.port, raw_recorder=raw_recorder)
     recorder = JsonlRecorder(args.record) if args.record is not None else None
     web.run_app(
         create_app(source=source, recorder=recorder),

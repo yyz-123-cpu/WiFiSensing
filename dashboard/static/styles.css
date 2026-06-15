@@ -243,10 +243,14 @@ figure figcaption span { color: #858d90; }
   .instrument { display: block; }
   .titlebar, .toolbar, .statusbar { min-height: 38px; flex-wrap: wrap; }
   .titlebar span { display: none; }
-  .workspace { display: block; }
+  .workspace { display: flex; flex-direction: column; }
+  .evidence-pane { order: 1; }
+  .measurement { order: 2; }
+  .device-pane { order: 3; }
   .device-pane { border: 0; }
   .measurement { grid-template-rows: 390px auto; }
   .traces, .evidence-pane { display: block; }
+  .event-log { max-height: 230px; overflow: auto; }
   .trace { height: 190px; margin-top: 7px; }
   .statusbar { display: grid; }
 }

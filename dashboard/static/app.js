@@ -89,8 +89,10 @@ function drawScene() {
           const weight = number(node.map_weight) || 0;
           const response = number(node.response?.presence);
           if (weight <= 0 || response === null) continue;
-          const point = scenePoint(node, image.width, image.height);
-          const distanceSquared = (px - point.x) ** 2 + (py - point.y) ** 2;
+          const point = scenePoint(node, width, height);
+          const heatX = (point.x / width) * image.width;
+          const heatY = (point.y / height) * image.height;
+          const distanceSquared = (px - heatX) ** 2 + (py - heatY) ** 2;
           const localWeight = weight / Math.max(distanceSquared, 25);
           weighted += response * localWeight;
           weightTotal += localWeight;
@@ -160,7 +162,7 @@ function drawDevice(ctx, device, label, available, width, height) {
   ctx.textAlign = "left";
 }
 
-function drawTrace(canvas, series) {
+function drawTrace(canvas, series, markerMs = null, rangeStartMs = null, rangeEndMs = null) {
   const ctx = resizeCanvas(canvas);
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
@@ -186,21 +188,41 @@ function drawTrace(canvas, series) {
     });
     ctx.stroke();
   }
+  if (
+    markerMs !== null
+    && rangeStartMs !== null
+    && rangeEndMs !== null
+    && rangeEndMs > rangeStartMs
+    && markerMs >= rangeStartMs
+    && markerMs <= rangeEndMs
+  ) {
+    const x = ((markerMs - rangeStartMs) / (rangeEndMs - rangeStartMs)) * width;
+    ctx.strokeStyle = colors.hot;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, height);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
 }
 
 function renderTraces() {
   const fusion = snapshot?.histories?.fusion || [];
+  const eventMs = number(snapshot?.events?.[selectedEventIndex]?.received_at_ms);
+  const rangeStartMs = number(fusion[0]?.received_at_ms);
+  const rangeEndMs = number(fusion[fusion.length - 1]?.received_at_ms);
   drawTrace(ui.fusionTrace, [
     { color: colors.good, values: fusion.map((row) => row.motion) },
     { color: colors.hot, values: fusion.map((row) => row.impact) },
     { color: colors.blue, values: fusion.map((row) => row.presence) },
-  ]);
+  ], eventMs, rangeStartMs, rangeEndMs);
   const nodes = snapshot?.histories?.nodes || {};
   drawTrace(ui.nodeTrace, [
     { color: colors.quiet, values: (nodes["1"] || []).map((row) => row.presence) },
     { color: colors.warn, values: (nodes["2"] || []).map((row) => row.presence) },
     { color: colors.blue, values: (nodes["3"] || []).map((row) => row.presence) },
-  ]);
+  ], eventMs, rangeStartMs, rangeEndMs);
 }
 
 function renderNodes() {
@@ -269,7 +291,10 @@ function render() {
   ui.statusSource.textContent = `数据源：${mode} / ${state}`;
   ui.statusAge.textContent = `数据年龄：${snapshot.source?.data_age_ms ?? "--"} ms`;
   const malformed = snapshot.diagnostics?.malformed ?? snapshot.diagnostics?.malformed_lines ?? 0;
-  ui.statusDiagnostics.textContent = `异常记录：${malformed}`;
+  const recordingErrors = snapshot.diagnostics?.recording_errors ?? 0;
+  ui.statusDiagnostics.textContent = recordingErrors
+    ? `异常记录：${malformed} / 录制错误：${recordingErrors}`
+    : `异常记录：${malformed}`;
   ui.statusVerdict.textContent = snapshot.audience_verdict;
 
   const isReplay = mode === "replay";
@@ -305,7 +330,6 @@ function connect() {
   socket.addEventListener("message", (event) => {
     const message = JSON.parse(event.data);
     if (message.kind === "snapshot") snapshot = message.data;
-    else fetchSnapshot();
     render();
   });
   socket.addEventListener("close", () => {

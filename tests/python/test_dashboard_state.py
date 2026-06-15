@@ -266,6 +266,65 @@ class DashboardStateTests(unittest.TestCase):
 
         self.assertEqual(snapshot["engineering_verdict"], "NONE")
 
+    def test_matching_recovery_event_clears_completed_verdict(self):
+        state = DashboardState()
+        state.apply(
+            message(
+                "event",
+                1_000,
+                event="LOCAL_CHANGE_END",
+                outcome="LOCAL_PERSISTENT_CHANGE",
+                node=3,
+            )
+        )
+        state.apply(
+            message(
+                "event",
+                2_000,
+                event="LOCAL_CHANGE_END",
+                outcome="RECOVERED_OR_UNCHANGED",
+                node=3,
+            )
+        )
+
+        snapshot = state.snapshot(2_100)
+
+        self.assertEqual(snapshot["engineering_verdict"], "NONE")
+        self.assertIsNone(snapshot["verdict_node"])
+
+    def test_serial_reconnect_clears_completed_verdict_before_new_data(self):
+        state = DashboardState()
+        state.apply(
+            message(
+                "event",
+                1_000,
+                event="OUTCOME_END",
+                outcome="FALL_LIKE_OUTCOME",
+            )
+        )
+        state.apply(message("source_state", 2_000, state="reconnecting", mode="serial"))
+        state.apply(message("source_state", 3_000, state="connected", mode="serial"))
+        state.apply(message("fusion", 3_100, motion=0.0, presence=0.2, impact=0.0))
+
+        self.assertEqual(state.snapshot(3_200)["engineering_verdict"], "NONE")
+
+    def test_device_restart_clears_completed_verdict(self):
+        state = DashboardState()
+        state.apply(message("fusion", 1_000, device_ms=50_000, motion=0.0))
+        state.apply(
+            message(
+                "event",
+                1_100,
+                device_ms=51_000,
+                event="LOCAL_CHANGE_END",
+                outcome="LOCAL_PERSISTENT_CHANGE",
+                node=2,
+            )
+        )
+        state.apply(message("fusion", 2_000, device_ms=100, motion=0.0))
+
+        self.assertEqual(state.snapshot(2_100)["engineering_verdict"], "NONE")
+
 
 if __name__ == "__main__":
     unittest.main()
