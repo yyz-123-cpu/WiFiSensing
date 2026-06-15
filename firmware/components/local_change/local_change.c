@@ -56,8 +56,11 @@ static bool local_change_node_qualifies(
 
     const float presence =
         local_change_clamp_score(observation->node_presence[index]);
-    const float delta =
-        presence - local_change_baseline_presence(verifier, index);
+    const float baseline = local_change_baseline_presence(verifier, index);
+    const float delta = presence - baseline;
+    if (baseline > LOCAL_CHANGE_BASELINE_MAX_PRESENCE) {
+        return false;
+    }
     return presence >= LOCAL_CHANGE_PRESENCE_THRESHOLD &&
            delta >= LOCAL_CHANGE_PRESENCE_DELTA_THRESHOLD;
 }

@@ -321,6 +321,29 @@ static void test_gradual_persistent_change_does_not_contaminate_baseline(void)
     TEST_ASSERT_FLOAT_WITHIN(0.05f, 0.20f, event.summary.baseline_presence);
 }
 
+static void test_high_baseline_node_is_not_a_candidate(void)
+{
+    local_change_verifier_t verifier;
+    local_change_event_t event;
+    const local_change_observation_t saturated =
+        observation(0.10f, 1.00f, 0.20f, 0.20f);
+    uint32_t now_ms;
+
+    local_change_init(&verifier);
+    now_ms = acquire_baseline(&verifier, 0.53f, 0.20f, 0.20f, 0U);
+
+    for (size_t index = 0U; index < 20U; index++) {
+        TEST_ASSERT_FALSE(local_change_update(
+            &verifier,
+            &saturated,
+            now_ms + (uint32_t)index * 100U,
+            &event));
+    }
+
+    TEST_ASSERT_EQUAL_INT(LOCAL_CHANGE_IDLE, local_change_state(&verifier));
+    TEST_ASSERT_EQUAL_INT(0, local_change_active_node(&verifier));
+}
+
 static void test_null_safety(void)
 {
     local_change_verifier_t verifier;
@@ -391,6 +414,7 @@ int main(void)
     test_persistent_result_locks_baselines_until_reinit();
     test_elapsed_time_survives_uint32_wrap();
     test_gradual_persistent_change_does_not_contaminate_baseline();
+    test_high_baseline_node_is_not_a_candidate();
     test_null_safety();
     test_names_are_stable();
 
