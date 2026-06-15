@@ -42,6 +42,10 @@ const colors = {
   quiet: "#687174",
 };
 
+const spatialBaselineMinimumSamples = 80;
+const spatialBaselineExcludeRecent = 30;
+const spatialBaselineWindow = 120;
+
 function number(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
@@ -49,6 +53,27 @@ function number(value) {
 function fixed(value, places = 2) {
   const parsed = number(value);
   return parsed === null ? "--" : parsed.toFixed(places);
+}
+
+function median(values) {
+  const sorted = values.filter((value) => number(value) !== null).sort((a, b) => a - b);
+  if (!sorted.length) return null;
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+function relativeSpatialResponse(node) {
+  const history = snapshot?.histories?.nodes?.[String(node.node)] || [];
+  if (history.length < spatialBaselineMinimumSamples) return null;
+  const baselineEnd = Math.max(0, history.length - spatialBaselineExcludeRecent);
+  const baselineStart = Math.max(0, baselineEnd - spatialBaselineWindow);
+  const baseline = median(history.slice(baselineStart, baselineEnd).map((row) => row.presence));
+  const presence = number(node.response?.presence);
+  const motion = number(node.response?.motion);
+  const impact = number(node.response?.impact);
+  if (baseline === null || presence === null || motion === null || impact === null) return null;
+  const presenceDelta = Math.max(0, presence - baseline);
+  return Math.max(0, Math.min(1, presenceDelta * 3.5 + motion * 0.55 + impact * 0.20 - 0.22));
 }
 
 function resizeCanvas(canvas) {
@@ -87,7 +112,7 @@ function drawScene() {
         let weightTotal = 0;
         for (const node of nodes) {
           const weight = number(node.map_weight) || 0;
-          const response = number(node.response?.presence);
+          const response = relativeSpatialResponse(node);
           if (weight <= 0 || response === null) continue;
           const point = scenePoint(node, width, height);
           const heatX = (point.x / width) * image.width;

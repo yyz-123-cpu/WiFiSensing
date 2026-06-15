@@ -61,7 +61,9 @@ class DashboardServerTests(unittest.IsolatedAsyncioTestCase):
         snapshot = await self.client.get("/api/snapshot")
 
         self.assertEqual(page.status, 200)
-        self.assertIn("Wi-Fi 感知实验台", await page.text())
+        text = await page.text()
+        self.assertIn("Wi-Fi 感知实验台", text)
+        self.assertIn("相对空间扰动（定性）", text)
         payload = await snapshot.json()
         self.assertEqual(payload["schema"], 1)
         self.assertEqual(payload["audience_verdict"], "感知数据不可用")

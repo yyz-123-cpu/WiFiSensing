@@ -35,7 +35,7 @@
         <h2>设备与图层</h2>
         <section class="tree-section">
           <h3>桌面场景 v1</h3>
-          <label><input type="checkbox" checked disabled> 空间响应强度</label>
+          <label><input type="checkbox" checked disabled> 相对空间扰动</label>
           <label><input type="checkbox" checked disabled> 节点与链路</label>
           <label><input type="checkbox" checked disabled> 场景分区</label>
         </section>
@@ -58,8 +58,8 @@
       <section class="measurement">
         <figure class="scene panel">
           <figcaption>
-            <strong>空间响应强度（定性）</strong>
-            <span>稀疏链路响应插值，仅用于展示变化区域，不代表实体成像或精确定位</span>
+            <strong>相对空间扰动（定性）</strong>
+            <span>相对近期稳态基线的稀疏链路响应，仅展示变化区域，不代表实体成像或精确定位</span>
           </figcaption>
           <div class="canvas-wrap">
             <canvas id="scene-canvas" aria-label="桌面空间定性响应图"></canvas>
