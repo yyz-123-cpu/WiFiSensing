@@ -282,10 +282,18 @@ static bool local_change_update_idle(
 
     for (size_t index = 0U; index < LOCAL_CHANGE_NODE_COUNT; index++) {
         if (observation->node_active[index]) {
+            const float presence =
+                local_change_clamp_score(observation->node_presence[index]);
+            if (verifier->baseline_samples[index] >=
+                    LOCAL_CHANGE_BASELINE_MIN_SAMPLES &&
+                presence - local_change_baseline_presence(verifier, index) >=
+                    LOCAL_CHANGE_BASELINE_FREEZE_DELTA) {
+                continue;
+            }
             local_change_push_baseline(
                 verifier,
                 index,
-                local_change_clamp_score(observation->node_presence[index]));
+                presence);
         }
     }
     return false;

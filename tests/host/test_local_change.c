@@ -293,6 +293,34 @@ static void test_elapsed_time_survives_uint32_wrap(void)
                           summary.verdict);
 }
 
+static void test_gradual_persistent_change_does_not_contaminate_baseline(void)
+{
+    local_change_verifier_t verifier;
+    local_change_event_t event;
+    uint32_t now_ms;
+    bool started = false;
+
+    local_change_init(&verifier);
+    now_ms = acquire_baseline(&verifier, 0.20f, 0.20f, 0.20f, 0U);
+
+    for (size_t step = 1U; step <= 80U; step++) {
+        const float node_3_presence = 0.20f + 0.01f * (float)step;
+        const local_change_observation_t gradual =
+            observation(0.10f, 0.20f, 0.20f, node_3_presence);
+
+        if (local_change_update(&verifier, &gradual, now_ms, &event) &&
+            event.type == LOCAL_CHANGE_EVENT_START) {
+            started = true;
+            break;
+        }
+        now_ms += 100U;
+    }
+
+    TEST_ASSERT_TRUE(started);
+    TEST_ASSERT_EQUAL_INT(3, event.summary.node);
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 0.20f, event.summary.baseline_presence);
+}
+
 static void test_null_safety(void)
 {
     local_change_verifier_t verifier;
@@ -362,6 +390,7 @@ int main(void)
     test_simultaneous_candidates_choose_largest_delta();
     test_persistent_result_locks_baselines_until_reinit();
     test_elapsed_time_survives_uint32_wrap();
+    test_gradual_persistent_change_does_not_contaminate_baseline();
     test_null_safety();
     test_names_are_stable();
 

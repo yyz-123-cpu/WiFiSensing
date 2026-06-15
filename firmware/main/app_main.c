@@ -26,6 +26,7 @@
 #define SENSING_RECEIVER_DRAIN_BATCH 8U
 #define SENSING_COORDINATOR_DRAIN_BATCH 8U
 #define SENSING_FUSION_REPORT_HZ 10U
+#define SENSING_LOCAL_CHANGE_MIN_NODE_WEIGHT 0.50f
 
 _Static_assert(CONFIG_SENSING_TARGET_PPS > 0, "target sensing PPS must be nonzero");
 _Static_assert(CONFIG_SENSING_FEATURE_REPORT_HZ > 0, "feature report rate must be nonzero");
@@ -398,7 +399,9 @@ static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
     for (uint8_t node_id = 1U; node_id <= FUSION_NODE_COUNT; node_id++) {
         local_observation.node_active[node_id - 1U] =
             fusion_core_node_status(&runtime->fusion, node_id, now_ms) ==
-            FUSION_NODE_ACTIVE;
+                FUSION_NODE_ACTIVE &&
+            snapshot.node_weight[node_id - 1U] >=
+                SENSING_LOCAL_CHANGE_MIN_NODE_WEIGHT;
     }
     local_change_event_t local_event;
     const bool local_event_emitted =
