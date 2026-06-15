@@ -400,6 +400,8 @@ static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
         local_observation.node_active[node_id - 1U] =
             fusion_core_node_status(&runtime->fusion, node_id, now_ms) ==
                 FUSION_NODE_ACTIVE &&
+            now_ms - runtime->fusion.nodes[node_id - 1U].received_ms <=
+                LOCAL_CHANGE_MAX_SAMPLE_INTERVAL_MS &&
             snapshot.node_weight[node_id - 1U] >=
                 SENSING_LOCAL_CHANGE_MIN_NODE_WEIGHT;
     }

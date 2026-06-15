@@ -281,7 +281,9 @@ static bool local_change_update_idle(
     }
 
     for (size_t index = 0U; index < LOCAL_CHANGE_NODE_COUNT; index++) {
-        if (observation->node_active[index]) {
+        if (observation->node_active[index] &&
+            verifier->baseline_samples[index] <
+                LOCAL_CHANGE_BASELINE_WINDOW) {
             const float presence =
                 local_change_clamp_score(observation->node_presence[index]);
             if (verifier->baseline_samples[index] >=

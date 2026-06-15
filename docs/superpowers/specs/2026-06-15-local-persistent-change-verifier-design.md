@@ -48,8 +48,9 @@ evidence, and output meanings.
 
 1. `fusion_core_snapshot()` exposes `node_presence[3]` alongside the existing
    per-node motion and impact arrays.
-2. While idle, `local_change` learns an independent rolling presence baseline
-   for each active node during low fused motion.
+2. While idle, `local_change` learns an independent fixed presence baseline
+   for each healthy node during low fused motion, then freezes it after the
+   initial window fills.
 3. A node becomes a candidate when its presence remains substantially above
    its baseline for a short debounce period.
 4. The verifier freezes all node baselines and observes the candidate for ten
@@ -68,7 +69,7 @@ The first implementation uses constants local to the new component:
 
 | Parameter | Initial value |
 | --- | ---: |
-| Baseline rolling window | 50 samples |
+| Baseline initialization window | 50 samples |
 | Minimum baseline samples per node | 20 |
 | Candidate presence threshold | 0.60 |
 | Candidate delta above baseline | 0.30 |
@@ -111,12 +112,13 @@ highlight the affected link or region.
 
 ## Safety And Failure Handling
 
-- Only active nodes contribute to baseline learning or verification.
+- Only nodes with recent evidence no older than 250 ms and fusion quality
+  weight at least 0.50 contribute to baseline learning or verification.
 - Long sample gaps do not count as healthy, persistent, or low-motion
   evidence.
 - A candidate without a ready baseline reports insufficient evidence.
 - Baselines do not learn during high motion, candidate debounce, verification,
-  or after a persistent verdict.
+  after their initialization window fills, or after a persistent verdict.
 - Only one local candidate is verified at a time. When several nodes qualify
   together, choose the node with the largest presence delta.
 - The local result is explainable evidence and must not be presented as a

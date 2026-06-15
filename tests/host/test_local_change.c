@@ -303,8 +303,8 @@ static void test_gradual_persistent_change_does_not_contaminate_baseline(void)
     local_change_init(&verifier);
     now_ms = acquire_baseline(&verifier, 0.20f, 0.20f, 0.20f, 0U);
 
-    for (size_t step = 1U; step <= 80U; step++) {
-        const float node_3_presence = 0.20f + 0.01f * (float)step;
+    for (size_t step = 1U; step <= 800U; step++) {
+        const float node_3_presence = 0.20f + 0.001f * (float)step;
         const local_change_observation_t gradual =
             observation(0.10f, 0.20f, 0.20f, node_3_presence);
 
