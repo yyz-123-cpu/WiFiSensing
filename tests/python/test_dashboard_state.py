@@ -1,0 +1,192 @@
+import unittest
+
+from dashboard.state import DashboardState, SCENE
+
+
+def message(kind, received_at_ms, **data):
+    return {
+        "schema": 1,
+        "kind": kind,
+        "source": "replay",
+        "received_at_ms": received_at_ms,
+        "device_ms": data.get("device_ms"),
+        "data": data,
+    }
+
+
+class DashboardStateTests(unittest.TestCase):
+    def test_scene_matches_frozen_desktop_layout(self):
+        self.assertEqual(SCENE["width_cm"], 60)
+        self.assertEqual(SCENE["height_cm"], 50)
+        self.assertEqual(SCENE["coordinator"], {"port": "COM3", "x": 30, "y": 6})
+        self.assertEqual(SCENE["nodes"]["1"]["port"], "COM4")
+        self.assertEqual(SCENE["nodes"]["2"]["port"], "COM5")
+        self.assertEqual(SCENE["nodes"]["3"]["port"], "COM8")
+
+    def test_healthy_fusion_stream_is_stable(self):
+        state = DashboardState()
+        state.apply(message("fusion", 1_000, motion=0.05, presence=0.2, impact=0.1))
+
+        snapshot = state.snapshot(1_100)
+
+        self.assertEqual(snapshot["audience_verdict"], "环境稳定")
+        self.assertFalse(snapshot["source"]["stale"])
+        self.assertEqual(snapshot["fusion"]["motion"], 0.05)
+
+    def test_motion_can_only_display_transient_activity(self):
+        state = DashboardState()
+        state.apply(message("fusion", 1_000, motion=0.6, presence=0.2, impact=0.8))
+
+        snapshot = state.snapshot(1_100)
+
+        self.assertEqual(snapshot["audience_verdict"], "检测到人员活动")
+        self.assertEqual(snapshot["engineering_verdict"], "ACTIVITY")
+        self.assertEqual(snapshot["events"], [])
+
+    def test_only_esp_event_creates_local_change_verdict(self):
+        state = DashboardState()
+        state.apply(message("fusion", 1_000, motion=0.0, presence=1.0, impact=0.0))
+        self.assertEqual(state.snapshot(1_100)["audience_verdict"], "环境稳定")
+
+        state.apply(
+            message(
+                "event",
+                1_200,
+                event="LOCAL_CHANGE_END",
+                outcome="LOCAL_PERSISTENT_CHANGE",
+                node=2,
+                local_id=7,
+                device_ms=11_000,
+            )
+        )
+
+        snapshot = state.snapshot(1_300)
+        self.assertEqual(snapshot["audience_verdict"], "检测到局部状态改变")
+        self.assertEqual(snapshot["engineering_verdict"], "LOCAL_PERSISTENT_CHANGE")
+        self.assertEqual(snapshot["events"][0]["node"], 2)
+
+    def test_only_esp_event_creates_fall_like_verdict(self):
+        state = DashboardState()
+        state.apply(
+            message(
+                "event",
+                2_000,
+                event="OUTCOME_END",
+                outcome="FALL_LIKE_OUTCOME",
+                episode_id=9,
+                device_ms=12_000,
+            )
+        )
+
+        snapshot = state.snapshot(2_100)
+        self.assertEqual(snapshot["audience_verdict"], "疑似跌倒事件")
+        self.assertEqual(snapshot["engineering_verdict"], "FALL_LIKE_OUTCOME")
+
+    def test_stale_evidence_is_unavailable_but_keeps_engineering_history(self):
+        state = DashboardState()
+        state.apply(message("fusion", 1_000, motion=0.05, presence=0.2, impact=0.1))
+        state.apply(
+            message(
+                "event",
+                1_100,
+                event="LOCAL_CHANGE_END",
+                outcome="LOCAL_PERSISTENT_CHANGE",
+                node=2,
+            )
+        )
+
+        snapshot = state.snapshot(4_001)
+
+        self.assertTrue(snapshot["source"]["stale"])
+        self.assertEqual(snapshot["audience_verdict"], "感知数据不可用")
+        self.assertEqual(snapshot["engineering_verdict"], "LOCAL_PERSISTENT_CHANGE")
+
+    def test_unhealthy_or_stale_nodes_have_zero_map_weight(self):
+        state = DashboardState()
+        state.apply(
+            message(
+                "health",
+                1_000,
+                role="receiver",
+                node=1,
+                quality=0.9,
+                loss=0.01,
+                csi_pps=90,
+                overflows=0,
+            )
+        )
+        state.apply(
+            message("feature", 1_010, node=1, motion=0.1, presence=0.7, impact=0.0)
+        )
+        state.apply(
+            message(
+                "health",
+                1_020,
+                role="receiver",
+                node=2,
+                quality=0.2,
+                loss=0.8,
+                csi_pps=10,
+                overflows=0,
+            )
+        )
+        state.apply(
+            message("feature", 1_030, node=2, motion=0.1, presence=0.9, impact=0.0)
+        )
+
+        fresh = state.snapshot(1_100)
+        stale = state.snapshot(4_100)
+
+        self.assertGreater(fresh["nodes"]["1"]["map_weight"], 0)
+        self.assertEqual(fresh["nodes"]["2"]["map_weight"], 0)
+        self.assertEqual(stale["nodes"]["1"]["map_weight"], 0)
+
+    def test_histories_and_events_are_bounded(self):
+        state = DashboardState()
+        for index in range(350):
+            state.apply(
+                message(
+                    "fusion",
+                    index,
+                    motion=index / 350,
+                    presence=0.2,
+                    impact=0.1,
+                )
+            )
+        for index in range(120):
+            state.apply(
+                message(
+                    "event",
+                    1_000 + index,
+                    event="EPISODE_START",
+                    episode_id=index + 1,
+                )
+            )
+
+        snapshot = state.snapshot(1_200)
+
+        self.assertEqual(len(snapshot["histories"]["fusion"]), 300)
+        self.assertEqual(len(snapshot["events"]), 100)
+        self.assertEqual(snapshot["histories"]["fusion"][0]["received_at_ms"], 50)
+        self.assertEqual(snapshot["events"][0]["episode_id"], 120)
+
+    def test_ready_calibration_clears_completed_verdict(self):
+        state = DashboardState()
+        state.apply(
+            message(
+                "event",
+                1_000,
+                event="LOCAL_CHANGE_END",
+                outcome="LOCAL_PERSISTENT_CHANGE",
+                node=3,
+            )
+        )
+        state.apply(message("calibration", 1_100, node=1, status="ready"))
+
+        snapshot = state.snapshot(1_200)
+
+        self.assertEqual(snapshot["engineering_verdict"], "NONE")
+
+
+if __name__ == "__main__":
+    unittest.main()
