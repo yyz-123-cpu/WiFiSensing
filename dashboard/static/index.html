@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wi-Fi 感知实验台</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <main class="instrument">
+    <header class="titlebar">
+      <strong>Wi-Fi 感知实验台</strong>
+      <span>桌面场景 v1 / 四节点融合</span>
+      <time id="clock">--:--:--</time>
+    </header>
+
+    <nav class="toolbar" aria-label="数据源控制">
+      <button id="source-state" class="tool state-tool" type="button" disabled>等待数据</button>
+      <button id="replay-pause" class="tool replay-only" type="button">暂停</button>
+      <button id="replay-resume" class="tool replay-only" type="button">继续</button>
+      <label class="speed replay-only">回放速度
+        <select id="replay-speed">
+          <option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option>
+          <option value="2">2×</option>
+          <option value="4">4×</option>
+        </select>
+      </label>
+      <span class="toolbar-spacer"></span>
+      <span id="source-detail" class="mono">尚未连接</span>
+    </nav>
+
+    <section class="workspace">
+      <aside class="device-pane panel">
+        <h2>设备与图层</h2>
+        <section class="tree-section">
+          <h3>桌面场景 v1</h3>
+          <label><input type="checkbox" checked disabled> 空间响应强度</label>
+          <label><input type="checkbox" checked disabled> 节点与链路</label>
+          <label><input type="checkbox" checked disabled> 场景分区</label>
+        </section>
+        <section class="tree-section">
+          <h3>接收节点</h3>
+          <ol id="node-list" class="node-list">
+            <li data-node="1"><i></i><span>Node 1 / COM4</span><b>无数据</b></li>
+            <li data-node="2"><i></i><span>Node 2 / COM5</span><b>无数据</b></li>
+            <li data-node="3"><i></i><span>Node 3 / COM8</span><b>无数据</b></li>
+          </ol>
+        </section>
+        <section class="tree-section modules">
+          <h3>判断模块</h3>
+          <span>多节点融合</span>
+          <span>局部持续变化</span>
+          <span>事件结果验证</span>
+        </section>
+      </aside>
+
+      <section class="measurement">
+        <figure class="scene panel">
+          <figcaption>
+            <strong>空间响应强度（定性）</strong>
+            <span>稀疏链路响应插值，仅用于展示变化区域，不代表实体成像或精确定位</span>
+          </figcaption>
+          <div class="canvas-wrap">
+            <canvas id="scene-canvas" aria-label="桌面空间定性响应图"></canvas>
+            <div class="zone-label door">门口区</div>
+            <div class="zone-label activity">活动区</div>
+            <div class="zone-label bed">床区</div>
+          </div>
+        </figure>
+
+        <section class="traces">
+          <figure class="trace panel">
+            <figcaption>融合运动 / 冲击 / 存在响应</figcaption>
+            <canvas id="fusion-trace"></canvas>
+          </figure>
+          <figure class="trace panel">
+            <figcaption>各节点 Presence 响应</figcaption>
+            <canvas id="node-trace"></canvas>
+          </figure>
+        </section>
+      </section>
+
+      <aside class="evidence-pane panel">
+        <h2>测量结果与证据</h2>
+        <section id="verdict" class="verdict unavailable">
+          <span>当前判断</span>
+          <strong id="audience-verdict">感知数据不可用</strong>
+          <code id="engineering-verdict">NONE</code>
+        </section>
+
+        <section class="property-section">
+          <h3>融合状态</h3>
+          <dl>
+            <div><dt>活动节点</dt><dd id="active-nodes">0 / 3</dd></div>
+            <div><dt>运动响应</dt><dd id="motion-value">--</dd></div>
+            <div><dt>冲击响应</dt><dd id="impact-value">--</dd></div>
+            <div><dt>存在响应</dt><dd id="presence-value">--</dd></div>
+            <div><dt>融合状态</dt><dd id="fusion-state">--</dd></div>
+          </dl>
+        </section>
+
+        <section class="property-section">
+          <h3>选中事件证据</h3>
+          <dl id="selected-evidence">
+            <div><dt>事件</dt><dd>尚未选择</dd></div>
+          </dl>
+        </section>
+
+        <section class="event-section">
+          <h3>事件记录</h3>
+          <ol id="event-log" class="event-log">
+            <li class="empty">暂无 ESP32 事件</li>
+          </ol>
+        </section>
+      </aside>
+    </section>
+
+    <footer class="statusbar">
+      <span id="status-source">数据源：未连接</span>
+      <span id="status-age">数据年龄：--</span>
+      <span id="status-diagnostics">异常记录：0</span>
+      <strong id="status-verdict">感知数据不可用</strong>
+    </footer>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,167 @@
+"""Local HTTP/WebSocket service for the Wi-Fi sensing dashboard."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import inspect
+import json
+import time
+from pathlib import Path
+
+from aiohttp import WSMsgType, web
+
+from dashboard.state import DashboardState
+
+try:
+    from dashboard.sources import JsonlRecorder, ReplaySource, SerialSource
+except ModuleNotFoundError:  # Allows isolated service development before sources land.
+    JsonlRecorder = ReplaySource = SerialSource = None
+
+
+STATIC_ROOT = Path(__file__).with_name("static")
+ALLOWED_REPLAY_SPEEDS = frozenset({0.5, 1.0, 2.0, 4.0})
+
+
+def _system_clock_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def create_app(*, source, recorder=None, clock_ms=None) -> web.Application:
+    """Create the local dashboard service around one serial or replay source."""
+    clock = clock_ms or _system_clock_ms
+    state = DashboardState()
+    sockets: set[web.WebSocketResponse] = set()
+    source_task: asyncio.Task | None = None
+
+    state.apply(
+        {
+            "schema": 1,
+            "kind": "source_state",
+            "source": getattr(source, "mode", None) or "unknown",
+            "received_at_ms": clock(),
+            "device_ms": None,
+            "data": {
+                "state": "starting",
+                "mode": getattr(source, "mode", None) or "unknown",
+            },
+        }
+    )
+
+    async def publish(message: dict) -> None:
+        state.apply(message)
+        if recorder is not None:
+            try:
+                result = recorder.write(message)
+                if inspect.isawaitable(result):
+                    await result
+            except OSError as error:
+                state.apply(
+                    {
+                        "schema": 1,
+                        "kind": "diagnostic",
+                        "source": message.get("source", "serial"),
+                        "received_at_ms": clock(),
+                        "device_ms": None,
+                        "data": {"recording_error": str(error)},
+                    }
+                )
+        dead = []
+        for socket in sockets:
+            try:
+                await socket.send_json(message)
+            except (ConnectionError, RuntimeError):
+                dead.append(socket)
+        for socket in dead:
+            sockets.discard(socket)
+
+    async def index(_request: web.Request) -> web.FileResponse:
+        return web.FileResponse(STATIC_ROOT / "index.html")
+
+    async def snapshot(_request: web.Request) -> web.Response:
+        return web.json_response(state.snapshot(clock()))
+
+    async def websocket(request: web.Request) -> web.WebSocketResponse:
+        socket = web.WebSocketResponse(heartbeat=20)
+        await socket.prepare(request)
+        sockets.add(socket)
+        await socket.send_json({"schema": 1, "kind": "snapshot", "data": state.snapshot(clock())})
+        try:
+            async for incoming in socket:
+                if incoming.type != WSMsgType.TEXT:
+                    continue
+                try:
+                    command = json.loads(incoming.data)
+                except json.JSONDecodeError:
+                    continue
+                action = command.get("action")
+                if action == "pause" and callable(getattr(source, "pause", None)):
+                    source.pause()
+                elif action == "resume" and callable(getattr(source, "resume", None)):
+                    source.resume()
+                elif (
+                    action == "speed"
+                    and command.get("value") in ALLOWED_REPLAY_SPEEDS
+                    and callable(getattr(source, "set_speed", None))
+                ):
+                    source.set_speed(float(command["value"]))
+        finally:
+            sockets.discard(socket)
+        return socket
+
+    async def start_source(_app: web.Application) -> None:
+        nonlocal source_task
+        source_task = asyncio.create_task(source.run(publish), name="dashboard-source")
+
+    async def stop_source(_app: web.Application) -> None:
+        if callable(getattr(source, "stop", None)):
+            source.stop()
+        if source_task is not None:
+            source_task.cancel()
+            try:
+                await source_task
+            except asyncio.CancelledError:
+                pass
+
+    app = web.Application()
+    app.router.add_get("/", index)
+    app.router.add_get("/api/snapshot", snapshot)
+    app.router.add_get("/ws", websocket)
+    app.router.add_static("/static", STATIC_ROOT)
+    app.on_startup.append(start_source)
+    app.on_cleanup.append(stop_source)
+    return app
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Serve the Wi-Fi sensing dashboard.")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--port", help="Coordinator serial port, for example COM3.")
+    source.add_argument("--replay", type=Path, help="Existing structured JSONL capture.")
+    parser.add_argument("--record", type=Path, help="Append normalized browser records here.")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port-http", type=int, default=8765)
+    return parser
+
+
+def main(argv=None) -> int:
+    args = _parser().parse_args(argv)
+    if args.replay is not None:
+        if ReplaySource is None:
+            raise RuntimeError("dashboard replay source is unavailable")
+        source = ReplaySource(args.replay)
+    else:
+        if SerialSource is None:
+            raise RuntimeError("dashboard serial source is unavailable")
+        source = SerialSource(args.port)
+    recorder = JsonlRecorder(args.record) if args.record is not None else None
+    web.run_app(
+        create_app(source=source, recorder=recorder),
+        host=args.host,
+        port=args.port_http,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
