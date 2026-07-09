@@ -9,17 +9,23 @@
 #define LOCAL_CHANGE_BASELINE_MIN_SAMPLES 20U
 #define LOCAL_CHANGE_CANDIDATE_DEBOUNCE_MS UINT32_C(500)
 #define LOCAL_CHANGE_VERIFY_MS UINT32_C(10000)
+#define LOCAL_CHANGE_RECOVERY_MS UINT32_C(3000)
 #define LOCAL_CHANGE_MAX_SAMPLE_INTERVAL_MS UINT32_C(250)
 #define LOCAL_CHANGE_LOW_MOTION_THRESHOLD 0.20f
 #define LOCAL_CHANGE_PRESENCE_THRESHOLD 0.60f
 #define LOCAL_CHANGE_PRESENCE_DELTA_THRESHOLD 0.30f
+#define LOCAL_CHANGE_RECOVERY_DELTA_THRESHOLD 0.15f
 #define LOCAL_CHANGE_BASELINE_MAX_PRESENCE 0.45f
 #define LOCAL_CHANGE_BASELINE_FREEZE_DELTA 0.10f
 #define LOCAL_CHANGE_REQUIRED_RATIO 0.80f
+#define LOCAL_CHANGE_STRONG_DELTA_THRESHOLD 0.38f
+#define LOCAL_CHANGE_STRONG_REQUIRED_RATIO 0.45f
 
 typedef enum {
     LOCAL_CHANGE_IDLE = 0,
-    LOCAL_CHANGE_VERIFYING
+    LOCAL_CHANGE_VERIFYING,
+    LOCAL_CHANGE_CONFIRMED_HOLD,
+    LOCAL_CHANGE_RECOVERY_DEBOUNCE
 } local_change_state_t;
 
 typedef enum {
@@ -87,11 +93,15 @@ typedef struct {
     uint32_t persistent_ms;
     uint32_t low_motion_ms;
     uint32_t healthy_ms;
+    uint32_t recovery_started_ms;
+    uint32_t recovery_healthy_ms;
+    uint32_t recovery_low_motion_ms;
+    uint32_t recovery_samples;
     uint8_t candidate_node;
     uint8_t active_node;
-    bool baseline_locked;
     float frozen_baseline_presence;
     float post_presence_sum;
+    float recovery_presence_sum;
     local_change_summary_t latest;
 } local_change_verifier_t;
 

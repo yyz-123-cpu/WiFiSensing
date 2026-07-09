@@ -144,7 +144,7 @@ class ParseLineTests(unittest.TestCase):
     def test_parses_event_local_change_end_line(self):
         event = parse_line(
             "EVENT,schema=1,event=LOCAL_CHANGE_END,local_id=1,node=3,"
-            "device_ms=11000,outcome=LOCAL_PERSISTENT_CHANGE,"
+            "device_ms=11000,outcome=LOCAL_PERSISTENT_CHANGE,semantic=OBJECT_TOPPLE,"
             "reason=PERSISTENT_NODE_CHANGE_AND_STILLNESS,duration_ms=10000,"
             "baseline_presence=0.20,baseline_samples=50,post_presence_avg=1.00,"
             "presence_delta=0.80,persistent_ratio=1.00,low_motion_ratio=1.00,"
@@ -155,6 +155,7 @@ class ParseLineTests(unittest.TestCase):
         self.assertEqual(event["local_id"], 1)
         self.assertEqual(event["node"], 3)
         self.assertEqual(event["outcome"], "LOCAL_PERSISTENT_CHANGE")
+        self.assertEqual(event["semantic"], "OBJECT_TOPPLE")
         self.assertEqual(event["persistent_ratio"], 1.0)
 
     def test_parses_fusion_outcome_fields_as_a_complete_group(self):

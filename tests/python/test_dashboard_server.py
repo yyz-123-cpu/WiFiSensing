@@ -68,6 +68,15 @@ class DashboardServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["schema"], 1)
         self.assertEqual(payload["audience_verdict"], "感知数据不可用")
 
+    async def test_serves_jsonp_snapshot_for_script_tag_fallback(self):
+        response = await self.client.get("/api/snapshot.js")
+
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.content_type, "application/javascript")
+        text = await response.text()
+        self.assertIn("window.__dashboardSnapshot", text)
+        self.assertIn('"schema": 1', text)
+
     async def test_websocket_gets_snapshot_then_periodic_updated_snapshot(self):
         socket = await self.client.ws_connect("/ws")
         initial = await socket.receive_json()
@@ -149,6 +158,46 @@ class DashboardServerTests(unittest.IsolatedAsyncioTestCase):
         snapshot = await (await self.client.get("/api/snapshot")).json()
         self.assertEqual(snapshot["fusion"]["motion"], 0.05)
 
+    async def test_browser_snapshots_are_history_sampled(self):
+        sampled_source = FakeSource()
+        sampled_app = create_app(
+            source=sampled_source,
+            clock_ms=lambda: self.now_ms,
+            snapshot_interval=0.01,
+            browser_history_samples=5,
+        )
+        sampled_client = TestClient(TestServer(sampled_app))
+        await sampled_client.start_server()
+        await asyncio.wait_for(sampled_source.started.wait(), timeout=1)
+        try:
+            for index in range(12):
+                await sampled_source.publish(
+                    {
+                        "schema": 1,
+                        "kind": "fusion",
+                        "source": "replay",
+                        "received_at_ms": index,
+                        "device_ms": index,
+                        "data": {
+                            "motion": 0.05,
+                            "presence": 0.2,
+                            "impact": 0.1,
+                            "node1_motion": 0.1,
+                            "node1_presence": 0.2,
+                            "node1_impact": 0.3,
+                            "node1_weight": 0.9,
+                        },
+                    }
+                )
+
+            snapshot = await (await sampled_client.get("/api/snapshot")).json()
+
+            self.assertLessEqual(len(snapshot["histories"]["fusion"]), 5)
+            self.assertLessEqual(len(snapshot["histories"]["nodes"]["1"]), 5)
+        finally:
+            sampled_source.stop.set()
+            await sampled_client.close()
+
 
 class DashboardCliTests(unittest.TestCase):
     def test_cli_requires_exactly_one_source(self):
@@ -180,6 +229,17 @@ class DashboardCliTests(unittest.TestCase):
         run_app.assert_called_once()
         self.assertEqual(run_app.call_args.kwargs["host"], "0.0.0.0")
         self.assertEqual(run_app.call_args.kwargs["port"], 9000)
+
+    def test_cli_constructs_replay_server_with_speed(self):
+        with mock.patch("dashboard.server.ReplaySource") as source_class, mock.patch(
+            "dashboard.server.web.run_app"
+        ):
+            source_class.return_value.mode = "replay"
+
+            result = main(["--replay", "capture.jsonl", "--replay-speed", "4"])
+
+        self.assertEqual(result, 0)
+        self.assertEqual(source_class.call_args.kwargs["speed"], 4.0)
 
     def test_cli_live_recording_creates_raw_companion(self):
         with mock.patch("dashboard.server.SerialSource") as source_class, mock.patch(

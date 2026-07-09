@@ -179,3 +179,322 @@
 - No board has been flashed with the Phase 2B telemetry image yet.
 - Next physical action must be coordinated with the operator: flash only COM3,
   then perform live static, wave, and bottle-fall dashboard acceptance.
+
+# Phase 2B Live Object-Topple Checkpoint
+
+- Date: 2026-06-16.
+- Live service: `python -m dashboard.server --port COM3 --record captures/phase2b-borderline-topple-COM3-20260616-103229.jsonl --host 127.0.0.1 --port-http 8765`.
+- Current dashboard PID after UI restart: `20048`.
+- COM3 coordinator MAC verified during flash: `dc:b4:d9:2b:dc:28`.
+- Latest coordinator image build path:
+  `C:\codex-wifi-local-change-20260616-1027\build\coordinator\wifi_sensing.bin`.
+- Latest coordinator image SHA-256:
+  `5CD0E858FE9DCD522BA0A9B07E9CCDAF0E49860672A7B51BA0EF6E5C745C3207`.
+- Host CTest after local-change threshold update: 9/9 passed.
+- Python dashboard/capture tests after demo-phase UI update: 86/86 passed.
+- JS syntax check: `node --check dashboard/static/app.js` passed.
+- Browser verification: `http://127.0.0.1:8765/` shows the new
+  `演示流程` / `流程说明` rows.
+
+Live acceptance evidence in
+`captures/phase2b-borderline-topple-COM3-20260616-103229.jsonl`:
+
+- Bottle positive sample 1 passed:
+  `LOCAL_CHANGE_END outcome=LOCAL_PERSISTENT_CHANGE semantic=OBJECT_TOPPLE`,
+  Node 2, baseline `0.20`, post average `1.00`, delta `0.80`,
+  persistent ratio `1.00`, low-motion ratio `1.00`, healthy ratio `1.00`.
+- Hand-wave negative sample passed after COM3 reset and upright baseline:
+  dashboard returned to `环境稳定`, `engineering_verdict=NONE`,
+  no new `OBJECT_TOPPLE`.
+- Bottle positive sample 2 passed:
+  final `LOCAL_CHANGE_END outcome=LOCAL_PERSISTENT_CHANGE semantic=OBJECT_TOPPLE`,
+  Node 2, baseline `0.26`, post average `1.00`, delta `0.74`,
+  persistent ratio `1.00`, low-motion ratio `0.85`, healthy ratio `1.00`.
+- The second positive sample intentionally demonstrates the product flow:
+  earlier windows had enough persistent presence but insufficient stillness
+  (`low_motion_ratio` 0.34, 0.50, 0.64), then passed at 0.85.
+
+New report:
+`docs/bringup/phase-2b-live-object-topple-demo-report.md`.
+
+Recommended demo script: reset COM3 with the bottle upright, wait 25 seconds,
+show hand-wave negative first, then bottle-topple positive. Explain the UI as
+`基线稳定 -> 局部变化确认中 -> 物体倒伏已确认`.
+
+# Phase 2B Replay Insurance Checkpoint
+
+- Date: 2026-06-16.
+- Added replay speed CLI support:
+  `python -m dashboard.server --replay <clip.jsonl> --replay-speed 4`.
+- Added reusable clip builder:
+  `python -m tools.build_demo_replay <source.jsonl> <output.jsonl> --start-device-ms <ms> --end-device-ms <ms>`.
+- Created fallback demo clip:
+  `captures/demo-object-topple-20260616.jsonl`.
+- Clip source:
+  `captures/phase2b-borderline-topple-COM3-20260616-103229.jsonl`.
+- Clip window: `200000 ms` to `276000 ms`; generated `2331` records and
+  `51` events.
+- Verified fallback replay server on `http://127.0.0.1:8766/` with PID `28664`.
+- Final replay snapshot:
+  `检测到物体倒伏`, engineering `LOCAL_PERSISTENT_CHANGE`,
+  demo phase `N2 物体倒伏已确认`.
+- Live serial dashboard on `http://127.0.0.1:8765/` remained untouched with PID
+  `20048`.
+- Tests after replay support: Python `89/89`; JS syntax check passed.
+- Report:
+  `docs/bringup/phase-2b-demo-replay-insurance-report.md`.
+
+# Phase 2B Dashboard Smoothness Checkpoint
+
+- Date: 2026-06-16.
+- Root cause for occasional dashboard sluggishness: `drawScene()` recalculated
+  each node's relative spatial response inside the heatmap pixel loop, causing
+  repeated history slicing and median sorting during every scene draw.
+- Frontend fix:
+  - added `spatialResponsesByNode(nodes)` and precomputes node responses once
+    per scene draw;
+  - added `scheduleRender()` so WebSocket snapshots coalesce through
+    `requestAnimationFrame`;
+  - rate-limited heavy canvas redraws to `visualRenderIntervalMs = 500`;
+  - avoids rebuilding the event list unless event signature or selected event
+    changes.
+- Browser verification on `http://127.0.0.1:8765/`: no console errors, source
+  `serial / connected`, data valid, phase `基线稳定，等待动作`.
+- Tests: Python `91/91`; `node --check dashboard/static/app.js` passed.
+- Report: `docs/bringup/phase-2b-dashboard-smoothness-report.md`.
+
+# Phase 2B Event Timing / Dashboard Reliability Checkpoint
+
+- Date: 2026-06-16.
+- Live serial dashboard restarted on `http://127.0.0.1:8765/`.
+- Current dashboard PID: `3244`.
+- Current live record:
+  `captures/phase2b-event-timing-COM3-20260616-123858.jsonl`.
+- Added event timing fields for matched event pairs:
+  - `LOCAL_CHANGE_START` -> `LOCAL_CHANGE_END`
+  - `EPISODE_START` -> `EPISODE_END`
+  - fields: `detected_at_ms`, `confirmed_at_ms`,
+    `confirmation_latency_ms`, `device_detected_ms`,
+    `device_confirmed_ms`, `device_confirmation_latency_ms`
+- Dashboard event list now shows absolute event time plus confirmation latency
+  (for example `12:42:20.827 · 耗时 910 ms`).
+- Selected evidence panel now shows first detection, confirmation time,
+  host-side confirmation latency, and device-side confirmation latency.
+- Added `/api/snapshot.js` script-tag snapshot fallback because the in-app
+  browser can occasionally leave `fetch`/WebSocket pending while script loads
+  still execute.
+- The script fallback sends a lighter 80-sample history snapshot; the normal
+  API/WebSocket path keeps the configured 240-sample browser snapshot.
+- Replaced dashboard render scheduling with `setTimeout(..., 16)` instead of
+  relying on `requestAnimationFrame`; this fixed the in-app browser case where
+  script snapshots arrived but DOM rendering did not fire.
+- Browser verification after reload:
+  `serial · 数据有效`, `数据源：serial / connected`, data age about `31 ms`,
+  phase `基线稳定，等待动作`, event log includes `耗时`.
+- Tests after this checkpoint: Python `96/96`;
+  `node --check dashboard/static/app.js` passed.
+
+# Phase 3A Edge-Model Dataset Checkpoint
+
+- Date: 2026-06-16.
+- Design:
+  `docs/superpowers/specs/2026-06-16-edge-model-dataset-design.md`.
+- Added dataset tool:
+  `tools/edge_dataset.py`.
+- Added tests:
+  `tests/python/test_edge_dataset.py`.
+- The tool validates JSONL label segments, extracts fixed 4 s / 1 s-stride
+  feature windows from `FUSION` records, and writes a stable CSV header for
+  later offline training.
+- Supported seed labels currently include:
+  `empty`, `hand_wave`, `object_topple`, `object_upright_static`,
+  `occupied_still_proxy`.
+- Missing per-node telemetry from older captures is left blank in the CSV
+  rather than being fabricated as zero.
+- Seed label file created:
+  `captures/phase3a-seed-labels-20260616.jsonl`.
+- Seed feature table generated:
+  `captures/phase3a-seed-features-20260616.csv`.
+- Current seed distribution:
+  `empty=13`, `hand_wave=8`, `object_topple=8` windows.
+- Full Python regression suite after this checkpoint: `104/104` passed.
+- Recommended next step: expand labeled captures using the newer normalized
+  Phase 2B recordings that include per-node telemetry across all classes, then
+  train a first offline baseline classifier before any ESP-DL deployment.
+
+# Phase 3A Offline Baseline Trainer Checkpoint
+
+- Date: 2026-06-16.
+- Plan:
+  `docs/superpowers/plans/2026-06-16-edge-baseline-trainer.md`.
+- Added trainer:
+  `tools/train_edge_baseline.py`.
+- Added tests:
+  `tests/python/test_edge_baseline_trainer.py`.
+- The trainer reads Phase 3A feature CSV files, selects numeric feature
+  columns, trains a nearest-centroid baseline, and writes a JSON summary with
+  labels, feature names, confusion matrix, row-level predictions, and
+  evaluation mode.
+- Missing feature cells remain blank and are ignored during distance
+  calculation rather than being fabricated as zero.
+- Generated baseline summary:
+  `captures/phase3a-seed-baseline-summary-20260616.json`.
+- Current baseline result:
+  `evaluation_mode=training_only`, `feature_count=99`, `train_row_count=29`,
+  `eval_row_count=29`, `accuracy=1.0`.
+- This `1.0` accuracy is only a training-set sanity check and must not be used
+  as a competition claim because no holdout split exists yet.
+- Full Python regression suite after this checkpoint: `109/109` passed.
+- Recommended next step: add new labeled Phase 2B captures with explicit
+  `val`/`test` splits so the trainer can produce a real holdout confusion
+  matrix before any ESP-DL deployment work starts.
+
+# Phase 3A Holdout Baseline Checkpoint
+
+- Date: 2026-06-16.
+- Holdout labels:
+  `captures/phase3a-holdout-labels-20260616.jsonl`.
+- Holdout features:
+  `captures/phase3a-holdout-features-20260616.csv`.
+- Holdout summary:
+  `captures/phase3a-holdout-baseline-summary-20260616.json`.
+- Report:
+  `docs/bringup/phase3a-holdout-baseline-report.md`.
+- Current evaluation mode: `holdout`.
+- Current dataset split:
+  - train windows: `29`
+  - holdout windows: `25`
+  - numeric features: `99`
+- Current holdout accuracy: `0.56`.
+- Confusion matrix:
+  - `empty -> empty = 11`
+  - `hand_wave -> object_topple = 7`
+  - `object_topple -> hand_wave = 4`
+  - `object_topple -> object_topple = 3`
+- Interpretation: the baseline already separates `empty` from dynamic events,
+  but it does not yet reliably separate independent `hand_wave` and
+  `object_topple` captures.
+- Recommended next step: collect more independent Phase 2B hand-wave and
+  object-topple captures, then rerun the same holdout pipeline before trying
+  stronger offline models or ESP-DL deployment.
+
+# Phase 2B Continuous Recovery Checkpoint
+
+- Date: 2026-06-20.
+- Current hardware mapping for the live desktop scene:
+  - COM4 is the current coordinator/master after the COM3/COM8 power swap.
+  - COM3, COM5, and COM8 are receiver nodes.
+  - The current implementation target is still the existing PCB antenna boards.
+- Root cause for one-shot object-topple behavior:
+  `firmware/components/local_change/local_change.c` sets `baseline_locked=true`
+  after `LOCAL_PERSISTENT_CHANGE`, so future local-change detection is
+  suppressed until coordinator reinit.
+- Approved algorithm direction:
+  `IDLE -> VERIFYING -> CONFIRMED_HOLD -> RECOVERY_DEBOUNCE -> IDLE`.
+  A confirmed topple should alarm once and hold; when the same active node
+  returns near its frozen baseline for a short recovery window, firmware should
+  emit `LOCAL_CHANGE_END outcome=RECOVERED_OR_UNCHANGED` and re-arm.
+- Design:
+  `docs/superpowers/specs/2026-06-20-continuous-local-change-recovery-design.md`.
+- Implementation plan:
+  `docs/superpowers/plans/2026-06-20-continuous-local-change-recovery.md`.
+- Room pilot deployment notes:
+  `docs/deployment/pilot-room-deployment-plan.md`.
+- Important storage rule from the operator: keep project documents and working
+  files under `D:\WiFi感知`; avoid putting new artifacts on `C:` unless an
+  ESP-IDF ASCII build path is absolutely required.
+
+# Collaboration Rule: Reference-First Debugging
+
+- Date: 2026-06-20.
+- Operator rule: when the project hits an algorithm, stability, sensing, or
+  deployment problem, do not invent an unsupported fix from scratch first.
+  Re-check the previously identified strong open-source Wi-Fi sensing / ESP32
+  CSI projects, inspect how they solve the same class of problem, and then
+  adapt the smallest suitable pattern to this codebase.
+- Working principle: "follow the staircase" - referencing proven projects may
+  be slower than guessing, but it is safer and more defensible for competition
+  work.
+- Practical workflow for future issues:
+  1. Capture local evidence from our live system.
+  2. Search or reopen relevant open-source references.
+  3. Compare their handling of the same issue with our current code.
+  4. Propose a grounded design and only then implement with tests.
+
+# Phase 2B Reference-Guided Re-Arm Fix
+
+- Date: 2026-06-20.
+- Live symptom: after restoring/uprighting the bottle, the dashboard still
+  showed a confirmed object-topple state and firmware soon emitted another
+  `LOCAL_PERSISTENT_CHANGE`.
+- Local evidence from
+  `captures/continuous-recovery-COM4-20260620-172439.jsonl`:
+  `local_id=4` recovered on node 3, then `local_id=5` started on node 1 about
+  600 ms later and confirmed with node-1 baseline `0.23`, post average `0.78`.
+- Reference check:
+  - Espressif `esp_wifi_sensing` uses explicit baseline reset/training and
+    multi-channel FSM/debounce parameters.
+  - Espressif `esp-csi` Wi-Fi sensing demo exposes UI commands for reset
+    baseline and training rather than treating setup motion as a final event.
+- Implemented adaptation:
+  - Dashboard now exposes `LOCAL_VERIFYING` as the visible verdict when firmware
+    reports `local_state=VERIFYING` or `RECOVERY_DEBOUNCE`, so an old confirmed
+    object-topple no longer visually overrides a new confirmation window.
+  - `local_change` now rebases all currently active low-motion node baselines at
+    recovery completion before returning to `IDLE`. This prevents the restored
+    static scene from immediately becoming a second false topple candidate.
+- Tests added:
+  - `test_new_local_verification_overrides_stale_object_topple_display`
+  - `test_recovery_rebases_static_scene_before_rearming`
+- Verification before firmware rebuild:
+  - direct gcc host tests: all 9 targets passed.
+  - Python dashboard/tools tests: 110 tests passed.
+  - `node --check dashboard\static\app.js` passed.
+- Firmware deployment:
+  - First rebuild copied the generated `sdkconfig`, which forced UART back to
+    115200 and made dashboard parsing fail because dashboard expects 921600.
+  - Final flashed coordinator image was built from
+    `D:\wifi_firmware_rearm921600_20260620\firmware`, excluding generated
+    `sdkconfig` so `sdkconfig.defaults + sdkconfig.coordinator` applied.
+  - Final image SHA256:
+    `110DC602C27A958AB05B74229762ACB207DAE8B9E358B58FD7CD2B4B9F7B9CE4`.
+  - `firmware\sdkconfig` was synchronized to 921600 to prevent future builds
+    from silently reverting to 115200.
+  - COM4 flash succeeded; post-flash dashboard source is `serial/connected`,
+    active nodes `3`, stale `0`, offline `0`.
+
+# Phase 2B Presence Full-Scale Fix
+
+- Date: 2026-06-20.
+- Live symptom: dashboard node presence history appeared capped at `0.78`
+  even though traces are drawn on a fixed `0..1` scale.
+- Evidence:
+  - `/api/snapshot` showed 240-point node history maxima at exactly `0.780`
+    for the strongest receivers.
+  - `dashboard/static/app.js::drawTrace` already clamps values to `0..1` and
+    does not auto-scale to the observed maximum.
+  - `fusion_core` only clamps feature values to `0..1`; it does not contain a
+    `0.78` cap.
+- Root cause:
+  `firmware/components/sensing_core/sensing_core.c` used
+  `SENSING_OCCUPANCY_CONFIRMED_GAIN 0.78f`, so receiver-side confirmed static
+  occupancy could not reach full-scale unless dynamic CSI residual dominated.
+- Fix direction:
+  keep the same enter/exit debounce and multi-node verification logic, but let
+  confirmed static occupancy report full-scale confidence by changing
+  `SENSING_OCCUPANCY_CONFIRMED_GAIN` to `1.0f`.
+- Test coverage:
+  `test_pipeline_strong_static_presence_can_reach_full_scale` guards against
+  reintroducing a hidden `0.78` ceiling.
+- Deployment notes:
+  - The change runs on receiver firmware, not only the coordinator.
+  - Initial multi-receiver flashing via `idf.py flash` reused the shared
+    generated `sdkconfig` and accidentally rebuilt COM3/COM5 as `node=3`.
+  - Corrected by rebuilding `build-rx1-fix` and `build-rx2-fix` from a clean
+    sdkconfig, verifying `CONFIG_SENSING_NODE_ID`, and flashing the confirmed
+    binaries with direct `esptool` commands.
+  - Verified identities after reflashing:
+    COM3 logs `HEALTH,role=receiver,node=1`, COM5 logs `node=2`, COM8 logs
+    `node=3`.
+  - Dashboard returned to three active receivers with quality around
+    `0.90-0.94` and empty-scene presence around `0.19-0.21`.

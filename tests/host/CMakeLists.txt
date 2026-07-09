@@ -68,6 +68,17 @@ target_include_directories(test_feature_ingress PRIVATE
 
 add_test(NAME feature_ingress COMMAND test_feature_ingress)
 
+add_executable(test_radio_link_tx_gate
+    test_radio_link_tx_gate.c
+    ../../firmware/components/radio_link/radio_link_tx_gate.c
+)
+
+target_include_directories(test_radio_link_tx_gate PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/radio_link/include"
+)
+
+add_test(NAME radio_link_tx_gate COMMAND test_radio_link_tx_gate)
+
 add_executable(test_fall_detector
     test_fall_detector.c
     ../../firmware/components/fall_detector/fall_detector.c

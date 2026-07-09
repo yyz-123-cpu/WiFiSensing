@@ -18,8 +18,8 @@ class DashboardStateTests(unittest.TestCase):
     def test_scene_matches_frozen_desktop_layout(self):
         self.assertEqual(SCENE["width_cm"], 60)
         self.assertEqual(SCENE["height_cm"], 50)
-        self.assertEqual(SCENE["coordinator"], {"port": "COM3", "x": 30, "y": 6})
-        self.assertEqual(SCENE["nodes"]["1"]["port"], "COM4")
+        self.assertEqual(SCENE["coordinator"], {"port": "COM4", "x": 30, "y": 6})
+        self.assertEqual(SCENE["nodes"]["1"]["port"], "COM3")
         self.assertEqual(SCENE["nodes"]["2"]["port"], "COM5")
         self.assertEqual(SCENE["nodes"]["3"]["port"], "COM8")
 
@@ -61,9 +61,185 @@ class DashboardStateTests(unittest.TestCase):
         )
 
         snapshot = state.snapshot(1_300)
-        self.assertEqual(snapshot["audience_verdict"], "检测到局部状态改变")
+        self.assertEqual(snapshot["audience_verdict"], "检测到物体倒伏")
         self.assertEqual(snapshot["engineering_verdict"], "LOCAL_PERSISTENT_CHANGE")
         self.assertEqual(snapshot["events"][0]["node"], 2)
+        self.assertEqual(snapshot["events"][0]["semantic"], "OBJECT_TOPPLE")
+        self.assertEqual(snapshot["events"][0]["display_outcome"], "物体倒伏")
+        self.assertEqual(snapshot["fusion_status"]["code"], "OBJECT_TOPPLE_CONFIRMED")
+        self.assertEqual(snapshot["fusion_status"]["label"], "物体倒伏已确认")
+
+    def test_display_fusion_status_does_not_expose_raw_fall_suspected_after_local_change(self):
+        state = DashboardState()
+        state.apply(
+            message(
+                "fusion",
+                1_000,
+                motion=0.11,
+                presence=1.0,
+                impact=0.35,
+                state="FALL_SUSPECTED",
+                episode="IDLE",
+                outcome_state="IDLE",
+                local_state="IDLE",
+            )
+        )
+        state.apply(
+            message(
+                "event",
+                1_100,
+                event="LOCAL_CHANGE_END",
+                outcome="LOCAL_PERSISTENT_CHANGE",
+                node=2,
+            )
+        )
+
+        snapshot = state.snapshot(1_200)
+
+        self.assertEqual(snapshot["fusion"]["state"], "FALL_SUSPECTED")
+        self.assertEqual(snapshot["fusion_status"]["code"], "OBJECT_TOPPLE_CONFIRMED")
+        self.assertEqual(snapshot["fusion_status"]["label"], "物体倒伏已确认")
+
+    def test_demo_phase_explains_local_change_confirmation_window(self):
+        state = DashboardState()
+        state.apply(
+            message(
+                "fusion",
+                1_000,
+                motion=0.08,
+                presence=1.0,
+                impact=0.28,
+                local_state="VERIFYING",
+                local_node=2,
+                local_verdict="NONE",
+                local_reason="COLLECTING",
+            )
+        )
+
+        snapshot = state.snapshot(1_100)
+
+        self.assertEqual(snapshot["demo_phase"]["code"], "LOCAL_VERIFYING")
+        self.assertEqual(snapshot["demo_phase"]["step"], "confirming")
+        self.assertIn("N2", snapshot["demo_phase"]["headline"])
+        self.assertIn("10", snapshot["demo_phase"]["detail"])
+
+    def test_new_local_verification_overrides_stale_object_topple_display(self):
+        state = DashboardState()
+        state.apply(
+            message(
+                "event",
+                900,
+                event="LOCAL_CHANGE_END",
+                outcome="LOCAL_PERSISTENT_CHANGE",
+                node=3,
+            )
+        )
+        state.apply(
+            message(
+                "fusion",
+                1_000,
+                motion=0.11,
+                presence=0.60,
+                impact=0.29,
+                local_state="VERIFYING",
+                local_node=3,
+                local_verdict="NONE",
+                local_reason="COLLECTING",
+            )
+        )
+
+        snapshot = state.snapshot(1_100)
+
+        self.assertEqual(snapshot["engineering_verdict"], "LOCAL_VERIFYING")
+        self.assertEqual(snapshot["fusion_status"]["code"], "LOCAL_VERIFYING")
+        self.assertEqual(snapshot["demo_phase"]["code"], "LOCAL_VERIFYING")
+        self.assertNotEqual(snapshot["fusion_status"]["code"], "OBJECT_TOPPLE_CONFIRMED")
+
+    def test_demo_phase_explains_confirmed_object_topple(self):
+        state = DashboardState()
+        state.apply(message("fusion", 1_000, motion=0.06, presence=1.0, impact=0.2))
+        state.apply(
+            message(
+                "event",
+                1_100,
+                event="LOCAL_CHANGE_END",
+                outcome="LOCAL_PERSISTENT_CHANGE",
+                node=2,
+                presence_delta=0.74,
+                persistent_ratio=1.0,
+                low_motion_ratio=0.85,
+            )
+        )
+
+        snapshot = state.snapshot(1_200)
+
+        self.assertEqual(snapshot["demo_phase"]["code"], "OBJECT_TOPPLE_CONFIRMED")
+        self.assertEqual(snapshot["demo_phase"]["step"], "confirmed")
+        self.assertIn("N2", snapshot["demo_phase"]["headline"])
+        self.assertIn("0.85", snapshot["demo_phase"]["detail"])
+
+    def test_local_change_end_records_detection_and_confirmation_latency(self):
+        state = DashboardState()
+        state.apply(
+            message(
+                "event",
+                10_000,
+                device_ms=122_140,
+                event="LOCAL_CHANGE_START",
+                local_id=4,
+                node=2,
+            )
+        )
+        state.apply(
+            message(
+                "event",
+                20_250,
+                device_ms=132_140,
+                event="LOCAL_CHANGE_END",
+                local_id=4,
+                node=2,
+                outcome="LOCAL_PERSISTENT_CHANGE",
+            )
+        )
+
+        event = state.snapshot(20_300)["events"][0]
+
+        self.assertEqual(event["detected_at_ms"], 10_000)
+        self.assertEqual(event["confirmed_at_ms"], 20_250)
+        self.assertEqual(event["confirmation_latency_ms"], 10_250)
+        self.assertEqual(event["device_detected_ms"], 122_140)
+        self.assertEqual(event["device_confirmed_ms"], 132_140)
+        self.assertEqual(event["device_confirmation_latency_ms"], 10_000)
+
+    def test_episode_end_records_detection_and_confirmation_latency(self):
+        state = DashboardState()
+        state.apply(
+            message(
+                "event",
+                30_000,
+                device_ms=200_000,
+                event="EPISODE_START",
+                episode_id=9,
+                trigger="IMPACT_CONSENSUS",
+            )
+        )
+        state.apply(
+            message(
+                "event",
+                31_100,
+                device_ms=200_900,
+                event="EPISODE_END",
+                episode_id=9,
+                verdict="UNKNOWN",
+            )
+        )
+
+        event = state.snapshot(31_200)["events"][0]
+
+        self.assertEqual(event["detected_at_ms"], 30_000)
+        self.assertEqual(event["confirmed_at_ms"], 31_100)
+        self.assertEqual(event["confirmation_latency_ms"], 1_100)
+        self.assertEqual(event["device_confirmation_latency_ms"], 900)
 
     def test_only_esp_event_creates_fall_like_verdict(self):
         state = DashboardState()
@@ -125,7 +301,7 @@ class DashboardStateTests(unittest.TestCase):
         snapshot = state.snapshot(10_000)
 
         self.assertFalse(snapshot["source"]["stale"])
-        self.assertEqual(snapshot["audience_verdict"], "检测到局部状态改变")
+        self.assertEqual(snapshot["audience_verdict"], "检测到物体倒伏")
 
     def test_unhealthy_or_stale_nodes_have_zero_map_weight(self):
         state = DashboardState()
@@ -220,9 +396,9 @@ class DashboardStateTests(unittest.TestCase):
         self.assertTrue(snapshot["nodes"]["3"]["transport_active"])
         self.assertEqual(snapshot["nodes"]["2"]["map_weight"], 0)
 
-    def test_histories_and_events_are_bounded(self):
+    def test_histories_keep_about_two_minutes_for_event_review(self):
         state = DashboardState()
-        for index in range(350):
+        for index in range(1250):
             state.apply(
                 message(
                     "fusion",
@@ -244,10 +420,42 @@ class DashboardStateTests(unittest.TestCase):
 
         snapshot = state.snapshot(1_200)
 
-        self.assertEqual(len(snapshot["histories"]["fusion"]), 300)
+        self.assertEqual(len(snapshot["histories"]["fusion"]), 1200)
         self.assertEqual(len(snapshot["events"]), 100)
         self.assertEqual(snapshot["histories"]["fusion"][0]["received_at_ms"], 50)
         self.assertEqual(snapshot["events"][0]["episode_id"], 120)
+
+    def test_snapshot_can_downsample_histories_for_live_browser_payloads(self):
+        state = DashboardState()
+        for index in range(1250):
+            state.apply(
+                message(
+                    "fusion",
+                    index,
+                    motion=index / 1250,
+                    presence=0.2,
+                    impact=0.1,
+                    node1_motion=0.1,
+                    node1_presence=0.2,
+                    node1_impact=0.3,
+                    node1_weight=0.9,
+                    node2_motion=0.1,
+                    node2_presence=0.4,
+                    node2_impact=0.3,
+                    node2_weight=0.9,
+                    node3_motion=0.1,
+                    node3_presence=0.6,
+                    node3_impact=0.3,
+                    node3_weight=0.9,
+                )
+            )
+
+        snapshot = state.snapshot(2_000, max_history_samples=240)
+
+        self.assertEqual(len(snapshot["histories"]["fusion"]), 240)
+        self.assertEqual(len(snapshot["histories"]["nodes"]["1"]), 240)
+        self.assertEqual(snapshot["histories"]["fusion"][-1]["received_at_ms"], 1249)
+        self.assertEqual(snapshot["histories"]["nodes"]["3"][-1]["presence"], 0.6)
 
     def test_ready_calibration_clears_completed_verdict(self):
         state = DashboardState()

@@ -13,10 +13,17 @@
 #define SENSING_IMPACT_SPATIAL_SCALE 1.5f
 #define SENSING_PRESENCE_RESIDUAL_WEIGHT 0.6f
 #define SENSING_PRESENCE_MOTION_WEIGHT 0.4f
+#define SENSING_PRESENCE_ATTACK_ALPHA 0.35f
+#define SENSING_PRESENCE_OCCUPANCY_ATTACK_ALPHA 0.85f
+#define SENSING_PRESENCE_RELEASE_ALPHA 0.18f
 #define SENSING_RSSI_EMA_ALPHA 0.2f
-#define SENSING_OCCUPANCY_REFERENCE_ALPHA 0.0005f
-#define SENSING_OCCUPANCY_ENTER_DELTA 1.5f
-#define SENSING_OCCUPANCY_EXIT_DELTA 0.75f
+#define SENSING_OCCUPANCY_REFERENCE_ALPHA 0.0015f
+#define SENSING_OCCUPANCY_ENTER_DELTA 2.25f
+#define SENSING_OCCUPANCY_EXIT_DELTA 1.0f
+#define SENSING_OCCUPANCY_PRESENCE_SCALE 1.75f
+#define SENSING_OCCUPANCY_HINT_GAIN 0.20f
+#define SENSING_OCCUPANCY_CONFIRMED_FLOOR 0.80f
+#define SENSING_OCCUPANCY_CONFIRMED_GAIN 1.0f
 #define SENSING_OCCUPANCY_DEBOUNCE_US UINT32_C(300000)
 #define SENSING_OCCUPANCY_MAX_FRAME_GAP_US UINT32_C(100000)
 #define SENSING_PI 3.14159265358979323846f
@@ -467,6 +474,24 @@ static float sensing_ring_adjacent_peak(const float *values,
     return peak;
 }
 
+static float sensing_pipeline_occupancy_presence(const sensing_pipeline_t *pipeline)
+{
+    const float absolute_delta = fabsf(pipeline->feature.rssi_delta);
+    const float delta_margin = absolute_delta - SENSING_OCCUPANCY_EXIT_DELTA;
+    const float occupancy_delta_score =
+        sensing_clamp_score(delta_margin / SENSING_OCCUPANCY_PRESENCE_SCALE);
+    const float hinted_presence = occupancy_delta_score * SENSING_OCCUPANCY_HINT_GAIN;
+
+    if (!pipeline->static_occupied) {
+        return hinted_presence;
+    }
+
+    const float confirmed_presence =
+        fmaxf(occupancy_delta_score, SENSING_OCCUPANCY_CONFIRMED_FLOOR) *
+        SENSING_OCCUPANCY_CONFIRMED_GAIN;
+    return sensing_clamp_score(fmaxf(hinted_presence, confirmed_presence));
+}
+
 static void sensing_pipeline_update_activity(sensing_pipeline_t *pipeline)
 {
     float sum = 0.0f;
@@ -507,9 +532,22 @@ static void sensing_pipeline_update_activity(sensing_pipeline_t *pipeline)
     const float dynamic_presence =
         sensing_clamp_score(SENSING_PRESENCE_RESIDUAL_WEIGHT * residual_presence +
                             SENSING_PRESENCE_MOTION_WEIGHT * motion);
+    const float occupancy_presence = sensing_pipeline_occupancy_presence(pipeline);
+    const float target_presence = fmaxf(dynamic_presence, occupancy_presence);
 
-    pipeline->feature.presence_score =
-        pipeline->static_occupied ? 1.0f : dynamic_presence;
+    if (!pipeline->has_smoothed_presence) {
+        pipeline->smoothed_presence = target_presence;
+        pipeline->has_smoothed_presence = true;
+    } else {
+        const float alpha = target_presence > pipeline->smoothed_presence
+                                ? (pipeline->static_occupied &&
+                                           occupancy_presence >= dynamic_presence
+                                       ? SENSING_PRESENCE_OCCUPANCY_ATTACK_ALPHA
+                                       : SENSING_PRESENCE_ATTACK_ALPHA)
+                                : SENSING_PRESENCE_RELEASE_ALPHA;
+        pipeline->smoothed_presence += alpha * (target_presence - pipeline->smoothed_presence);
+    }
+    pipeline->feature.presence_score = sensing_clamp_score(pipeline->smoothed_presence);
 }
 
 static void sensing_pipeline_update_static_occupancy(sensing_pipeline_t *pipeline,

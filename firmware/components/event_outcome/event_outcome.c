@@ -85,9 +85,11 @@ bool event_outcome_begin(event_outcome_verifier_t *verifier,
                          float motion_peak,
                          uint32_t motion_duration_ms,
                          uint8_t impact_nodes_peak,
+                         bool local_change_active,
                          uint32_t now_ms)
 {
     if (verifier == NULL || verifier->state != EVENT_OUTCOME_IDLE ||
+        !local_change_active ||
         event_outcome_clamp_score(motion_peak) <
             EVENT_OUTCOME_ELIGIBLE_MOTION_THRESHOLD ||
         motion_duration_ms < EVENT_OUTCOME_ELIGIBLE_MOTION_MS ||

@@ -308,7 +308,7 @@ static void coordinator_report_local_change_end(
     uint32_t now_ms)
 {
     printf("EVENT,schema=1,event=LOCAL_CHANGE_END,local_id=%" PRIu32
-           ",node=%u,device_ms=%" PRIu32 ",outcome=%s,reason=%s"
+           ",node=%u,device_ms=%" PRIu32 ",outcome=%s,semantic=%s,reason=%s"
            ",duration_ms=%" PRIu32 ",baseline_presence=%.2f"
            ",baseline_samples=%" PRIu32 ",post_presence_avg=%.2f"
            ",presence_delta=%.2f,persistent_ratio=%.2f"
@@ -317,6 +317,9 @@ static void coordinator_report_local_change_end(
            (unsigned int)summary->node,
            now_ms,
            local_change_verdict_name(summary->verdict),
+           summary->verdict == LOCAL_CHANGE_VERDICT_LOCAL_PERSISTENT_CHANGE
+               ? "OBJECT_TOPPLE"
+               : "NONE",
            local_change_reason_name(summary->reason),
            summary->duration_ms,
            (double)summary->baseline_presence,
@@ -378,6 +381,8 @@ static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
                             completed_episode.motion_peak,
                             completed_episode.motion_duration_ms,
                             completed_episode.max_impact_nodes,
+                            local_change_state(&runtime->local_change) ==
+                                LOCAL_CHANGE_VERIFYING,
                             now_ms);
     const event_outcome_observation_t outcome_observation = {
         .motion = snapshot.motion,
@@ -538,6 +543,8 @@ static void coordinator_runtime_run(void)
     uint32_t sequence = 0;
     uint32_t attempts_since_health = 0;
     uint32_t send_failures = 0;
+    uint32_t send_busy = 0;
+    int32_t last_send_error = 0;
     coordinator_runtime_t *runtime = &coordinator_runtime;
 
     coordinator_runtime_init(runtime);
@@ -555,8 +562,13 @@ static void coordinator_runtime_run(void)
         probe.sequence = sequence++;
         probe.timestamp_ms = sensing_ticks_to_ms(xTaskGetTickCount());
         attempts_since_health++;
-        if (radio_link_send_broadcast(&probe, sizeof(probe)) != ESP_OK) {
+        const esp_err_t send_result =
+            radio_link_send_broadcast(&probe, sizeof(probe));
+        if (send_result == ESP_ERR_TIMEOUT) {
+            send_busy++;
+        } else if (send_result != ESP_OK) {
             send_failures++;
+            last_send_error = (int32_t)send_result;
         }
 
         const TickType_t now = xTaskGetTickCount();
@@ -567,10 +579,14 @@ static void coordinator_runtime_run(void)
         }
         if (now - last_health >= health_period) {
             printf("HEALTH,role=coordinator,tx_pps=%" PRIu32
-                   ",send_failures=%" PRIu32 ",ingress_overflows=%" PRIu32
+                   ",send_failures=%" PRIu32 ",send_busy=%" PRIu32
+                   ",last_send_error=%" PRId32
+                   ",ingress_overflows=%" PRIu32
                    ",decode_errors=%" PRIu32 ",rejected_features=%" PRIu32 "\n",
                    attempts_since_health,
                    send_failures,
+                   send_busy,
+                   last_send_error,
                    feature_ingress_queue_overflows(&runtime->ingress),
                    runtime->decode_errors,
                    runtime->rejected_features);

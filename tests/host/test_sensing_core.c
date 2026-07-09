@@ -350,7 +350,7 @@ static void test_pipeline_copies_calibration_and_tracks_rssi_delta(void)
     TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &second));
     TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&pipeline, &feature));
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.0f, feature.baseline_distance);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 2.0f, feature.rssi_delta);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 2.0f, feature.rssi_delta);
 }
 
 static void test_calibrator_records_empty_scene_rssi_baseline(void)
@@ -423,7 +423,9 @@ static void test_pipeline_sustained_rssi_shift_enters_static_presence_within_300
     }
 
     TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&pipeline, &feature));
-    TEST_ASSERT_TRUE(feature.presence_score > 0.9f);
+    TEST_ASSERT_TRUE(pipeline.static_occupied);
+    TEST_ASSERT_TRUE(feature.presence_score > 0.75f);
+    TEST_ASSERT_TRUE(feature.presence_score <= 1.0f);
 }
 
 static void test_pipeline_sustained_rssi_shift_does_not_enter_before_300_ms(void)
@@ -441,7 +443,8 @@ static void test_pipeline_sustained_rssi_shift_does_not_enter_before_300_ms(void
     }
 
     TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&pipeline, &feature));
-    TEST_ASSERT_TRUE(feature.presence_score < 0.2f);
+    TEST_ASSERT_FALSE(pipeline.static_occupied);
+    TEST_ASSERT_TRUE(feature.presence_score < 0.35f);
 }
 
 static void test_pipeline_rssi_shift_with_350_ms_frame_gap_does_not_enter_presence(void)
@@ -458,7 +461,8 @@ static void test_pipeline_rssi_shift_with_350_ms_frame_gap_does_not_enter_presen
     TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &first));
     TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &after_gap));
     TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&pipeline, &feature));
-    TEST_ASSERT_TRUE(feature.presence_score < 0.2f);
+    TEST_ASSERT_FALSE(pipeline.static_occupied);
+    TEST_ASSERT_TRUE(feature.presence_score < 0.25f);
 }
 
 static void test_pipeline_sustained_rssi_shift_enters_and_exits_static_presence(void)
@@ -476,7 +480,9 @@ static void test_pipeline_sustained_rssi_shift_enters_and_exits_static_presence(
         TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &frame));
     }
     TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&pipeline, &feature));
-    TEST_ASSERT_TRUE(feature.presence_score > 0.9f);
+    TEST_ASSERT_TRUE(pipeline.static_occupied);
+    TEST_ASSERT_TRUE(feature.presence_score > 0.95f);
+    TEST_ASSERT_TRUE(feature.presence_score <= 1.0f);
 
     for (; sequence <= 200; sequence++) {
         sensing_csi_frame_t frame = sensing_pipeline_frame(sequence, 50);
@@ -485,7 +491,28 @@ static void test_pipeline_sustained_rssi_shift_enters_and_exits_static_presence(
         TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &frame));
     }
     TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&pipeline, &feature));
-    TEST_ASSERT_TRUE(feature.presence_score < 0.2f);
+    TEST_ASSERT_FALSE(pipeline.static_occupied);
+    TEST_ASSERT_TRUE(feature.presence_score < 0.25f);
+}
+
+static void test_pipeline_strong_static_presence_can_reach_full_scale(void)
+{
+    sensing_pipeline_t pipeline;
+    sensing_calibration_t calibration = sensing_pipeline_calibration();
+    sensing_feature_t feature;
+
+    TEST_ASSERT_TRUE(sensing_pipeline_init(&pipeline, &calibration));
+    for (uint32_t sequence = 1; sequence <= 120; sequence++) {
+        sensing_csi_frame_t frame = sensing_pipeline_frame(sequence, 50);
+
+        frame.rssi = -54;
+        TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &frame));
+    }
+
+    TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&pipeline, &feature));
+    TEST_ASSERT_TRUE(pipeline.static_occupied);
+    TEST_ASSERT_TRUE(feature.presence_score > 0.95f);
+    TEST_ASSERT_TRUE(feature.presence_score <= 1.0f);
 }
 
 static void test_pipeline_static_presence_uses_hysteresis_and_absolute_rssi_shift(void)
@@ -503,7 +530,9 @@ static void test_pipeline_static_presence_uses_hysteresis_and_absolute_rssi_shif
         TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &frame));
     }
     TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&pipeline, &feature));
-    TEST_ASSERT_TRUE(feature.presence_score > 0.9f);
+    TEST_ASSERT_TRUE(pipeline.static_occupied);
+    TEST_ASSERT_TRUE(feature.presence_score > 0.95f);
+    TEST_ASSERT_TRUE(feature.presence_score <= 1.0f);
 
     for (; sequence <= 220; sequence++) {
         sensing_csi_frame_t frame = sensing_pipeline_frame(sequence, 50);
@@ -512,7 +541,9 @@ static void test_pipeline_static_presence_uses_hysteresis_and_absolute_rssi_shif
         TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &frame));
     }
     TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&pipeline, &feature));
-    TEST_ASSERT_TRUE(feature.presence_score > 0.9f);
+    TEST_ASSERT_TRUE(pipeline.static_occupied);
+    TEST_ASSERT_TRUE(feature.presence_score > 0.45f);
+    TEST_ASSERT_TRUE(feature.presence_score < 0.85f);
 
     for (; sequence <= 320; sequence++) {
         sensing_csi_frame_t frame = sensing_pipeline_frame(sequence, 50);
@@ -521,7 +552,8 @@ static void test_pipeline_static_presence_uses_hysteresis_and_absolute_rssi_shif
         TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &frame));
     }
     TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&pipeline, &feature));
-    TEST_ASSERT_TRUE(feature.presence_score < 0.2f);
+    TEST_ASSERT_FALSE(pipeline.static_occupied);
+    TEST_ASSERT_TRUE(feature.presence_score < 0.25f);
 }
 
 static void test_pipeline_long_frame_gap_resets_static_presence_debounce(void)
@@ -542,7 +574,8 @@ static void test_pipeline_long_frame_gap_resets_static_presence_debounce(void)
     after_gap.rssi = -53;
     TEST_ASSERT_TRUE(sensing_pipeline_push(&pipeline, &after_gap));
     TEST_ASSERT_TRUE(sensing_pipeline_get_feature(&pipeline, &feature));
-    TEST_ASSERT_TRUE(feature.presence_score < 0.2f);
+    TEST_ASSERT_FALSE(pipeline.static_occupied);
+    TEST_ASSERT_TRUE(feature.presence_score < 0.25f);
 }
 
 static void test_pipeline_tracks_spatial_variation_of_selected_subcarriers(void)
@@ -851,6 +884,7 @@ int main(void)
     test_pipeline_sustained_rssi_shift_does_not_enter_before_300_ms();
     test_pipeline_sustained_rssi_shift_enters_static_presence_within_300_ms();
     test_pipeline_sustained_rssi_shift_enters_and_exits_static_presence();
+    test_pipeline_strong_static_presence_can_reach_full_scale();
     test_pipeline_static_presence_uses_hysteresis_and_absolute_rssi_shift();
     test_pipeline_long_frame_gap_resets_static_presence_debounce();
     test_pipeline_tracks_spatial_variation_of_selected_subcarriers();

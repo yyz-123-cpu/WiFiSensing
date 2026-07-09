@@ -21,8 +21,9 @@ except ModuleNotFoundError:  # Allows isolated service development before source
 
 STATIC_ROOT = Path(__file__).with_name("static")
 ALLOWED_REPLAY_SPEEDS = frozenset({0.5, 1.0, 2.0, 4.0})
-DEFAULT_SNAPSHOT_INTERVAL = 0.25
+DEFAULT_SNAPSHOT_INTERVAL = 0.50
 DEFAULT_SOCKET_SEND_TIMEOUT = 0.20
+DEFAULT_BROWSER_HISTORY_SAMPLES = 240
 
 
 def _system_clock_ms() -> int:
@@ -36,6 +37,7 @@ def create_app(
     clock_ms=None,
     snapshot_interval=DEFAULT_SNAPSHOT_INTERVAL,
     socket_send_timeout=DEFAULT_SOCKET_SEND_TIMEOUT,
+    browser_history_samples=DEFAULT_BROWSER_HISTORY_SAMPLES,
 ) -> web.Application:
     """Create the local dashboard service around one serial or replay source."""
     clock = clock_ms or _system_clock_ms
@@ -95,7 +97,9 @@ def create_app(
             payload = {
                 "schema": 1,
                 "kind": "snapshot",
-                "data": state.snapshot(clock()),
+                "data": state.snapshot(
+                    clock(), max_history_samples=browser_history_samples
+                ),
             }
             results = await asyncio.gather(
                 *(send_snapshot(socket, payload) for socket in current)
@@ -108,7 +112,19 @@ def create_app(
         return web.FileResponse(STATIC_ROOT / "index.html")
 
     async def snapshot(_request: web.Request) -> web.Response:
-        return web.json_response(state.snapshot(clock()))
+        return web.json_response(
+            state.snapshot(clock(), max_history_samples=browser_history_samples)
+        )
+
+    async def snapshot_script(_request: web.Request) -> web.Response:
+        payload = state.snapshot(
+            clock(), max_history_samples=min(browser_history_samples, 80)
+        )
+        body = (
+            "window.__dashboardSnapshot && "
+            f"window.__dashboardSnapshot({json.dumps(payload, ensure_ascii=False)});"
+        )
+        return web.Response(text=body, content_type="application/javascript")
 
     async def websocket(request: web.Request) -> web.WebSocketResponse:
         socket = web.WebSocketResponse(heartbeat=20)
@@ -116,7 +132,13 @@ def create_app(
         sockets.add(socket)
         try:
             await socket.send_json(
-                {"schema": 1, "kind": "snapshot", "data": state.snapshot(clock())}
+                {
+                    "schema": 1,
+                    "kind": "snapshot",
+                    "data": state.snapshot(
+                        clock(), max_history_samples=browser_history_samples
+                    ),
+                }
             )
         except (ConnectionError, RuntimeError):
             sockets.discard(socket)
@@ -166,6 +188,7 @@ def create_app(
     app = web.Application()
     app.router.add_get("/", index)
     app.router.add_get("/api/snapshot", snapshot)
+    app.router.add_get("/api/snapshot.js", snapshot_script)
     app.router.add_get("/ws", websocket)
     app.router.add_static("/static", STATIC_ROOT)
     app.on_startup.append(start_source)
@@ -178,6 +201,13 @@ def _parser() -> argparse.ArgumentParser:
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--port", help="Coordinator serial port, for example COM3.")
     source.add_argument("--replay", type=Path, help="Existing structured JSONL capture.")
+    parser.add_argument(
+        "--replay-speed",
+        type=float,
+        choices=sorted(ALLOWED_REPLAY_SPEEDS),
+        default=1.0,
+        help="Replay speed multiplier. Valid values: 0.5, 1, 2, 4.",
+    )
     parser.add_argument("--record", type=Path, help="Append normalized browser records here.")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port-http", type=int, default=8765)
@@ -189,7 +219,7 @@ def main(argv=None) -> int:
     if args.replay is not None:
         if ReplaySource is None:
             raise RuntimeError("dashboard replay source is unavailable")
-        source = ReplaySource(args.replay)
+        source = ReplaySource(args.replay, speed=args.replay_speed)
     else:
         if SerialSource is None:
             raise RuntimeError("dashboard serial source is unavailable")

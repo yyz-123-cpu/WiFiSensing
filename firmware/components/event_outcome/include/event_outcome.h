@@ -84,6 +84,7 @@ bool event_outcome_begin(event_outcome_verifier_t *verifier,
                          float motion_peak,
                          uint32_t motion_duration_ms,
                          uint8_t impact_nodes_peak,
+                         bool local_change_active,
                          uint32_t now_ms);
 bool event_outcome_update(event_outcome_verifier_t *verifier,
                           const event_outcome_observation_t *observation,

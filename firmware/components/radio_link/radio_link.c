@@ -1,8 +1,10 @@
 #include "radio_link.h"
+#include "radio_link_tx_gate.h"
 
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "esp_now.h"
+#include "esp_timer.h"
 #include "esp_wifi.h"
 #include "esp_wifi_default.h"
 #include "nvs_flash.h"
@@ -15,6 +17,7 @@ typedef struct {
     uint8_t coordinator_mac[RADIO_LINK_MAC_LENGTH];
     uint8_t peer_mac[RADIO_LINK_MAC_LENGTH];
     esp_netif_t *station_netif;
+    radio_link_tx_gate_t tx_gate;
     bool initialized;
     bool nvs_initialized;
     bool event_loop_created;
@@ -22,10 +25,13 @@ typedef struct {
     bool wifi_started;
     bool esp_now_initialized;
     bool peer_added;
+    bool send_callback_registered;
     bool receive_callback_registered;
     radio_link_receive_callback_t receive_callback;
     void *receive_context;
 } radio_link_context_t;
+
+#define RADIO_LINK_SEND_TIMEOUT_US UINT32_C(25000)
 
 static const uint8_t radio_link_broadcast_mac[RADIO_LINK_MAC_LENGTH] = {
     0xff, 0xff, 0xff, 0xff, 0xff, 0xff
@@ -75,6 +81,9 @@ static void radio_link_cleanup(void)
 {
     if (radio_link_context.receive_callback_registered) {
         (void)esp_now_unregister_recv_cb();
+    }
+    if (radio_link_context.send_callback_registered) {
+        (void)esp_now_unregister_send_cb();
     }
     if (radio_link_context.peer_added) {
         (void)esp_now_del_peer(radio_link_context.peer_mac);
@@ -157,6 +166,15 @@ static void radio_link_receive_bridge(const esp_now_recv_info_t *info,
                                         radio_link_context.receive_context);
 }
 
+static void radio_link_send_bridge(const uint8_t *mac_addr,
+                                   esp_now_send_status_t status)
+{
+    (void)mac_addr;
+    (void)status;
+
+    radio_link_tx_gate_complete(&radio_link_context.tx_gate);
+}
+
 esp_err_t radio_link_init(radio_link_role_t role,
                           uint8_t channel,
                           const char *coordinator_mac)
@@ -174,6 +192,8 @@ esp_err_t radio_link_init(radio_link_role_t role,
         return ESP_ERR_INVALID_ARG;
     }
     radio_link_context.role = role;
+    radio_link_tx_gate_init(&radio_link_context.tx_gate,
+                            RADIO_LINK_SEND_TIMEOUT_US);
 
     result = radio_link_init_nvs();
     if (result != ESP_OK) {
@@ -243,6 +263,12 @@ esp_err_t radio_link_init(radio_link_role_t role,
     }
     radio_link_context.esp_now_initialized = true;
 
+    result = esp_now_register_send_cb(radio_link_send_bridge);
+    if (result != ESP_OK) {
+        goto fail;
+    }
+    radio_link_context.send_callback_registered = true;
+
     result = radio_link_add_role_peer(channel);
     if (result != ESP_OK) {
         goto fail;
@@ -252,6 +278,23 @@ esp_err_t radio_link_init(radio_link_role_t role,
 
 fail:
     radio_link_cleanup();
+    return result;
+}
+
+static esp_err_t radio_link_send_peer(const uint8_t peer_mac[RADIO_LINK_MAC_LENGTH],
+                                      const void *data,
+                                      size_t length)
+{
+    const uint32_t now_us = (uint32_t)esp_timer_get_time();
+
+    if (!radio_link_tx_gate_begin(&radio_link_context.tx_gate, now_us)) {
+        return ESP_ERR_TIMEOUT;
+    }
+
+    const esp_err_t result = esp_now_send(peer_mac, data, length);
+    if (result != ESP_OK) {
+        radio_link_tx_gate_complete(&radio_link_context.tx_gate);
+    }
     return result;
 }
 
@@ -302,7 +345,7 @@ esp_err_t radio_link_send_broadcast(const void *data, size_t length)
         return ESP_ERR_INVALID_STATE;
     }
 
-    return esp_now_send(radio_link_broadcast_mac, data, length);
+    return radio_link_send_peer(radio_link_broadcast_mac, data, length);
 }
 
 esp_err_t radio_link_send_coordinator(const void *data, size_t length)
@@ -315,5 +358,5 @@ esp_err_t radio_link_send_coordinator(const void *data, size_t length)
         return ESP_ERR_INVALID_STATE;
     }
 
-    return esp_now_send(radio_link_context.coordinator_mac, data, length);
+    return radio_link_send_peer(radio_link_context.coordinator_mac, data, length);
 }

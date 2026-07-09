@@ -127,6 +127,7 @@ button, select { font: inherit; }
 .node-list li.online b { color: var(--good); }
 .node-list li.degraded i { background: var(--warn); border-color: #ddc07e; }
 .node-list li.degraded b { color: var(--warn); }
+.node-note { margin: 6px 0 0; color: var(--quiet); font: 9px/1.45 "Microsoft YaHei UI", "Segoe UI", sans-serif; }
 
 .measurement {
   min-width: 0;
@@ -210,12 +211,20 @@ figure figcaption span { color: #858d90; }
 .property-section dt, .property-section dd { margin: 0; padding: 6px 8px; }
 .property-section dt { color: #9ca2a4; }
 .property-section dd { border-left: 1px solid #34393b; color: #d2d5d6; overflow-wrap: anywhere; }
+.property-section dd.demo-detail {
+  font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+  line-height: 1.45;
+}
+.property-section dd[data-step="confirming"] { color: var(--warn); }
+.property-section dd[data-step="confirmed"] { color: #df9c84; }
 
 .event-log { margin: 0; padding: 4px 6px 12px; list-style: none; font: 9px/1.5 Consolas, monospace; }
 .event-log li { padding: 6px 4px; border-bottom: 1px solid #34393b; color: #afb4b5; cursor: pointer; }
 .event-log li:hover, .event-log li.selected { background: #303536; color: #e0e2e3; }
 .event-log li.alert { color: #d3947e; }
 .event-log li.empty { color: var(--quiet); cursor: default; }
+.event-log .event-time { display: block; margin-top: 2px; color: var(--quiet); font-size: 9px; }
+.event-log li.selected .event-time { color: #aeb5b7; }
 
 .statusbar {
   display: grid;

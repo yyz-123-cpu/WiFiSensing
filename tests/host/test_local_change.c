@@ -93,6 +93,27 @@ static local_change_summary_t finish_verification(
     return event.summary;
 }
 
+static local_change_summary_t finish_verification_with_borderline_topple(
+    local_change_verifier_t *verifier,
+    uint32_t start_ms)
+{
+    local_change_event_t event;
+
+    for (uint32_t elapsed_ms = 100U;
+         elapsed_ms <= LOCAL_CHANGE_VERIFY_MS;
+         elapsed_ms += 100U) {
+        const bool high_sample =
+            ((elapsed_ms / 100U) % 2U) == 0U;
+        const local_change_observation_t value =
+            observation(0.10f, 0.21f, high_sample ? 0.80f : 0.42f, 0.21f);
+        const bool emitted =
+            local_change_update(verifier, &value, start_ms + elapsed_ms, &event);
+        TEST_ASSERT_EQUAL_INT(elapsed_ms == LOCAL_CHANGE_VERIFY_MS, emitted);
+    }
+    TEST_ASSERT_EQUAL_INT(LOCAL_CHANGE_EVENT_END, event.type);
+    return event.summary;
+}
+
 static void test_single_node_persistent_change_is_detected(void)
 {
     local_change_verifier_t verifier;
@@ -129,8 +150,36 @@ static void test_single_node_persistent_change_is_detected(void)
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.00f, summary.persistent_ratio);
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.00f, summary.low_motion_ratio);
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.00f, summary.healthy_ratio);
-    TEST_ASSERT_EQUAL_INT(LOCAL_CHANGE_IDLE, local_change_state(&verifier));
-    TEST_ASSERT_EQUAL_INT(0, local_change_active_node(&verifier));
+    TEST_ASSERT_EQUAL_INT(LOCAL_CHANGE_CONFIRMED_HOLD,
+                          local_change_state(&verifier));
+    TEST_ASSERT_EQUAL_INT(3, local_change_active_node(&verifier));
+}
+
+static void test_strong_still_borderline_topple_is_detected(void)
+{
+    local_change_verifier_t verifier;
+    local_change_event_t event;
+    local_change_summary_t summary;
+    const local_change_observation_t changed =
+        observation(0.10f, 0.21f, 0.80f, 0.21f);
+    uint32_t now_ms;
+
+    local_change_init(&verifier);
+    now_ms = acquire_baseline(&verifier, 0.21f, 0.21f, 0.21f, 0U);
+    now_ms = start_candidate(&verifier, &changed, now_ms, 2U, &event);
+    summary = finish_verification_with_borderline_topple(&verifier, now_ms);
+
+    TEST_ASSERT_EQUAL_INT(LOCAL_CHANGE_VERDICT_LOCAL_PERSISTENT_CHANGE,
+                          summary.verdict);
+    TEST_ASSERT_EQUAL_INT(
+        LOCAL_CHANGE_REASON_PERSISTENT_NODE_CHANGE_AND_STILLNESS,
+        summary.reason);
+    TEST_ASSERT_EQUAL_INT(2, summary.node);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.61f, summary.post_presence_avg);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.40f, summary.presence_delta);
+    TEST_ASSERT_FLOAT_WITHIN(0.02f, 0.50f, summary.persistent_ratio);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.00f, summary.low_motion_ratio);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.00f, summary.healthy_ratio);
 }
 
 static void test_transient_change_recovers(void)
@@ -234,15 +283,15 @@ static void test_simultaneous_candidates_choose_largest_delta(void)
                              event.summary.baseline_presence);
 }
 
-static void test_persistent_result_locks_baselines_until_reinit(void)
+static void test_persistent_result_recovers_and_rearms(void)
 {
     local_change_verifier_t verifier;
     local_change_event_t event;
     local_change_summary_t summary;
     const local_change_observation_t changed =
         observation(0.10f, 0.20f, 0.20f, 1.00f);
-    const local_change_observation_t new_quiet =
-        observation(0.10f, 0.80f, 0.80f, 0.80f);
+    const local_change_observation_t recovered =
+        observation(0.10f, 0.20f, 0.20f, 0.20f);
     uint32_t now_ms;
 
     local_change_init(&verifier);
@@ -253,24 +302,80 @@ static void test_persistent_result_locks_baselines_until_reinit(void)
                           summary.verdict);
 
     now_ms += LOCAL_CHANGE_VERIFY_MS;
-    for (size_t index = 1U; index <= LOCAL_CHANGE_BASELINE_WINDOW * 2U; index++) {
+    for (size_t index = 1U; index <= 20U; index++) {
         TEST_ASSERT_FALSE(local_change_update(
             &verifier,
-            &new_quiet,
+            &changed,
             now_ms + (uint32_t)index * 100U,
             &event));
     }
-    TEST_ASSERT_EQUAL_INT(LOCAL_CHANGE_IDLE, local_change_state(&verifier));
     TEST_ASSERT_EQUAL_INT(LOCAL_CHANGE_VERDICT_LOCAL_PERSISTENT_CHANGE,
                           local_change_latest(&verifier)->verdict);
-    TEST_ASSERT_FLOAT_WITHIN(
-        0.001f,
-        0.20f,
-        verifier.baseline_sum[0] / (float)verifier.baseline_samples[0]);
+
+    now_ms += 2000U;
+    for (uint32_t elapsed_ms = 100U;
+         elapsed_ms <= LOCAL_CHANGE_RECOVERY_MS;
+         elapsed_ms += 100U) {
+        const bool emitted = local_change_update(
+            &verifier, &recovered, now_ms + elapsed_ms, &event);
+        TEST_ASSERT_EQUAL_INT(elapsed_ms == LOCAL_CHANGE_RECOVERY_MS, emitted);
+    }
+    TEST_ASSERT_EQUAL_INT(LOCAL_CHANGE_EVENT_END, event.type);
+    TEST_ASSERT_EQUAL_INT(LOCAL_CHANGE_VERDICT_RECOVERED_OR_UNCHANGED,
+                          event.summary.verdict);
+    TEST_ASSERT_EQUAL_INT(LOCAL_CHANGE_REASON_NO_PERSISTENT_NODE_CHANGE,
+                          event.summary.reason);
+    TEST_ASSERT_EQUAL_INT(3, event.summary.node);
+    TEST_ASSERT_EQUAL_INT(LOCAL_CHANGE_IDLE, local_change_state(&verifier));
+
+    now_ms += LOCAL_CHANGE_RECOVERY_MS;
+    now_ms = start_candidate(&verifier, &changed, now_ms + 100U, 3U, &event);
+    TEST_ASSERT_EQUAL_INT(2, event.summary.id);
+    summary = finish_verification(&verifier, &changed, now_ms);
+    TEST_ASSERT_EQUAL_INT(LOCAL_CHANGE_VERDICT_LOCAL_PERSISTENT_CHANGE,
+                          summary.verdict);
+    TEST_ASSERT_EQUAL_INT(2, summary.id);
+}
+
+static void test_recovery_rebases_static_scene_before_rearming(void)
+{
+    local_change_verifier_t verifier;
+    local_change_event_t event;
+    local_change_summary_t summary;
+    const local_change_observation_t toppled =
+        observation(0.10f, 0.20f, 0.20f, 1.00f);
+    const local_change_observation_t upright_shifted =
+        observation(0.10f, 0.78f, 0.20f, 0.20f);
+    uint32_t now_ms;
 
     local_change_init(&verifier);
-    TEST_ASSERT_EQUAL_INT(LOCAL_CHANGE_VERDICT_NONE,
-                          local_change_latest(&verifier)->verdict);
+    now_ms = acquire_baseline(&verifier, 0.20f, 0.20f, 0.20f, 0U);
+    now_ms = start_candidate(&verifier, &toppled, now_ms, 3U, &event);
+    summary = finish_verification(&verifier, &toppled, now_ms);
+    TEST_ASSERT_EQUAL_INT(LOCAL_CHANGE_VERDICT_LOCAL_PERSISTENT_CHANGE,
+                          summary.verdict);
+
+    now_ms += LOCAL_CHANGE_VERIFY_MS;
+    for (uint32_t elapsed_ms = 100U;
+         elapsed_ms <= LOCAL_CHANGE_RECOVERY_MS;
+         elapsed_ms += 100U) {
+        const bool emitted = local_change_update(
+            &verifier, &upright_shifted, now_ms + elapsed_ms, &event);
+        TEST_ASSERT_EQUAL_INT(elapsed_ms == LOCAL_CHANGE_RECOVERY_MS, emitted);
+    }
+    TEST_ASSERT_EQUAL_INT(LOCAL_CHANGE_EVENT_END, event.type);
+    TEST_ASSERT_EQUAL_INT(LOCAL_CHANGE_VERDICT_RECOVERED_OR_UNCHANGED,
+                          event.summary.verdict);
+    TEST_ASSERT_EQUAL_INT(LOCAL_CHANGE_IDLE, local_change_state(&verifier));
+
+    now_ms += LOCAL_CHANGE_RECOVERY_MS;
+    for (uint32_t elapsed_ms = 100U;
+         elapsed_ms <= LOCAL_CHANGE_CANDIDATE_DEBOUNCE_MS + 1000U;
+         elapsed_ms += 100U) {
+        TEST_ASSERT_FALSE(local_change_update(
+            &verifier, &upright_shifted, now_ms + elapsed_ms, &event));
+        TEST_ASSERT_EQUAL_INT(LOCAL_CHANGE_IDLE, local_change_state(&verifier));
+    }
 }
 
 static void test_elapsed_time_survives_uint32_wrap(void)
@@ -370,6 +475,12 @@ static void test_names_are_stable(void)
     TEST_ASSERT_TRUE(
         strcmp("VERIFYING", local_change_state_name(LOCAL_CHANGE_VERIFYING)) == 0);
     TEST_ASSERT_TRUE(
+        strcmp("CONFIRMED_HOLD",
+               local_change_state_name(LOCAL_CHANGE_CONFIRMED_HOLD)) == 0);
+    TEST_ASSERT_TRUE(
+        strcmp("RECOVERY_DEBOUNCE",
+               local_change_state_name(LOCAL_CHANGE_RECOVERY_DEBOUNCE)) == 0);
+    TEST_ASSERT_TRUE(
         strcmp("LOCAL_PERSISTENT_CHANGE",
                local_change_verdict_name(
                    LOCAL_CHANGE_VERDICT_LOCAL_PERSISTENT_CHANGE)) == 0);
@@ -407,11 +518,13 @@ static void test_names_are_stable(void)
 int main(void)
 {
     test_single_node_persistent_change_is_detected();
+    test_strong_still_borderline_topple_is_detected();
     test_transient_change_recovers();
     test_high_motion_prevents_persistent_verdict();
     test_unhealthy_candidate_and_long_gap_are_insufficient();
     test_simultaneous_candidates_choose_largest_delta();
-    test_persistent_result_locks_baselines_until_reinit();
+    test_persistent_result_recovers_and_rearms();
+    test_recovery_rebases_static_scene_before_rearming();
     test_elapsed_time_survives_uint32_wrap();
     test_gradual_persistent_change_does_not_contaminate_baseline();
     test_high_baseline_node_is_not_a_candidate();

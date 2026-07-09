@@ -104,6 +104,7 @@ _STRING_FIELDS = {
     "outcome_state",
     "outcome_verdict",
     "outcome_reason",
+    "semantic",
     "local_state",
     "local_verdict",
     "local_reason",

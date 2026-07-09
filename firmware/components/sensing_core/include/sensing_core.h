@@ -88,6 +88,7 @@ typedef struct {
     float unwrapped_phase;
     float previous_phase_velocity;
     float filtered_rssi;
+    float smoothed_presence;
     float occupancy_rssi_reference;
     uint32_t occupancy_candidate_start_us;
     uint32_t occupancy_last_timestamp_us;
@@ -96,6 +97,7 @@ typedef struct {
     bool has_phase;
     bool has_phase_velocity;
     bool has_filtered_rssi;
+    bool has_smoothed_presence;
     bool static_occupied;
     bool occupancy_candidate_active;
     bool occupancy_candidate_state;

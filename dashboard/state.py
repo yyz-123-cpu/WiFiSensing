@@ -9,15 +9,15 @@ from copy import deepcopy
 SCENE = {
     "width_cm": 60,
     "height_cm": 50,
-    "coordinator": {"port": "COM3", "x": 30, "y": 6},
+    "coordinator": {"port": "COM4", "x": 30, "y": 6},
     "nodes": {
-        "1": {"port": "COM4", "x": 38, "y": 38},
+        "1": {"port": "COM3", "x": 38, "y": 38},
         "2": {"port": "COM5", "x": 46, "y": 18},
         "3": {"port": "COM8", "x": 15, "y": 25},
     },
 }
 
-HISTORY_LIMIT = 300
+HISTORY_LIMIT = 1200
 EVENT_LIMIT = 100
 STALE_AFTER_MS = 3_000
 ACTIVITY_MOTION_THRESHOLD = 0.20
@@ -26,9 +26,209 @@ HEALTH_QUALITY_MINIMUM = 0.50
 _AUDIENCE_VERDICTS = {
     "NONE": "环境稳定",
     "ACTIVITY": "检测到人员活动",
-    "LOCAL_PERSISTENT_CHANGE": "检测到局部状态改变",
+    "LOCAL_VERIFYING": "局部变化确认中",
+    "LOCAL_PERSISTENT_CHANGE": "检测到物体倒伏",
     "FALL_LIKE_OUTCOME": "疑似跌倒事件",
 }
+
+
+def _fusion_status(fusion: dict, engineering_verdict: str) -> dict:
+    if engineering_verdict == "FALL_LIKE_OUTCOME":
+        return {"code": "FALL_LIKE_CONFIRMED", "label": "疑似跌倒事件"}
+    if engineering_verdict == "LOCAL_PERSISTENT_CHANGE":
+        return {"code": "OBJECT_TOPPLE_CONFIRMED", "label": "物体倒伏已确认"}
+    if fusion.get("outcome_state") == "VERIFYING":
+        return {"code": "OUTCOME_VERIFYING", "label": "后果确认中"}
+    if fusion.get("local_state") == "VERIFYING":
+        node = fusion.get("local_node")
+        label = f"N{node} 局部变化确认中" if node else "局部变化确认中"
+        return {"code": "LOCAL_VERIFYING", "label": label}
+    if fusion.get("episode") == "ACTIVE":
+        return {"code": "DISTURBANCE_ACTIVE", "label": "扰动观察中"}
+    if fusion.get("state") == "FALL_SUSPECTED":
+        return {"code": "IMPACT_DISTURBANCE", "label": "冲击扰动已记录"}
+    if fusion.get("state"):
+        return {"code": str(fusion["state"]), "label": str(fusion["state"])}
+    return {"code": "STABLE", "label": "环境稳定"}
+
+
+def _ratio_text(value) -> str:
+    return f"{value:.2f}" if isinstance(value, (int, float)) else "--"
+
+
+def _visible_engineering_verdict(fusion: dict, engineering_verdict: str) -> str:
+    if fusion.get("local_state") in {"VERIFYING", "RECOVERY_DEBOUNCE"}:
+        return "LOCAL_VERIFYING"
+    if engineering_verdict == "NONE" and fusion.get("motion", 0.0) >= ACTIVITY_MOTION_THRESHOLD:
+        return "ACTIVITY"
+    return engineering_verdict
+
+
+def _latest_event(events, *, name: str, outcome: str | None = None) -> dict:
+    for event in events:
+        if event.get("event") != name:
+            continue
+        if outcome is not None and event.get("outcome") != outcome:
+            continue
+        return event
+    return {}
+
+
+def _demo_phase(
+    *,
+    source_stale: bool,
+    fusion: dict,
+    visible_engineering: str,
+    verdict_node: int | None,
+    events,
+) -> dict:
+    if source_stale:
+        return {
+            "code": "UNAVAILABLE",
+            "step": "unavailable",
+            "headline": "感知数据不可用",
+            "detail": "串口数据已经过期，请检查 COM4 和 dashboard 服务。",
+        }
+
+    if visible_engineering == "LOCAL_PERSISTENT_CHANGE":
+        latest = _latest_event(
+            events,
+            name="LOCAL_CHANGE_END",
+            outcome="LOCAL_PERSISTENT_CHANGE",
+        )
+        node = verdict_node or latest.get("node")
+        node_label = f"N{node} " if node else ""
+        return {
+            "code": "OBJECT_TOPPLE_CONFIRMED",
+            "step": "confirmed",
+            "headline": f"{node_label}物体倒伏已确认",
+            "detail": (
+                "持续变化已通过 10 秒验证；"
+                f"存在变化 {_ratio_text(latest.get('presence_delta'))}，"
+                f"持续比例 {_ratio_text(latest.get('persistent_ratio'))}，"
+                f"低运动比例 {_ratio_text(latest.get('low_motion_ratio'))}。"
+            ),
+        }
+
+    if visible_engineering == "FALL_LIKE_OUTCOME":
+        return {
+            "code": "FALL_LIKE_CONFIRMED",
+            "step": "confirmed",
+            "headline": "疑似跌倒事件已确认",
+            "detail": "事件结果验证已通过持续变化与静止证据。",
+        }
+
+    if fusion.get("local_state") == "VERIFYING":
+        node = fusion.get("local_node")
+        node_label = f"N{node} " if node else ""
+        return {
+            "code": "LOCAL_VERIFYING",
+            "step": "confirming",
+            "headline": f"{node_label}局部变化确认中",
+            "detail": "已看到局部链路相对直立基线明显抬升，正在等待约 10 秒静止证据。",
+        }
+
+    if visible_engineering == "ACTIVITY":
+        return {
+            "code": "ACTIVITY_OBSERVED",
+            "step": "observing",
+            "headline": "短时动作观察中",
+            "detail": "当前更像挥手或临时扰动；不会直接判为物体倒伏。",
+        }
+
+    if fusion.get("episode") == "ACTIVE":
+        return {
+            "code": "DISTURBANCE_ACTIVE",
+            "step": "observing",
+            "headline": "扰动观察中",
+            "detail": "系统正在记录运动和冲击响应，尚未形成持续状态变化。",
+        }
+
+    return {
+        "code": "STABLE",
+        "step": "ready",
+        "headline": "基线稳定，等待动作",
+        "detail": "保持水瓶直立并静置后，系统会把当前链路作为演示参考基线。",
+    }
+
+
+def _decorate_event(event: dict) -> dict:
+    outcome = event.get("outcome")
+    if event.get("event") == "LOCAL_CHANGE_END" and outcome == "LOCAL_PERSISTENT_CHANGE":
+        event.setdefault("semantic", "OBJECT_TOPPLE")
+        event["display_outcome"] = "物体倒伏"
+    elif outcome == "FALL_LIKE_OUTCOME":
+        event["display_outcome"] = "疑似跌倒"
+    elif isinstance(outcome, str):
+        event["display_outcome"] = outcome
+    return event
+
+
+def _matching_start_event(events, event: dict) -> dict:
+    name = event.get("event")
+    if name == "LOCAL_CHANGE_END":
+        start_name = "LOCAL_CHANGE_START"
+        keys = ("local_id", "node")
+    elif name == "EPISODE_END":
+        start_name = "EPISODE_START"
+        keys = ("episode_id",)
+    else:
+        return {}
+
+    for previous in events:
+        if previous.get("event") != start_name:
+            continue
+        if all(previous.get(key) == event.get(key) for key in keys):
+            return previous
+    return {}
+
+
+def _add_event_timing(events, event: dict) -> dict:
+    start = _matching_start_event(events, event)
+    if not start:
+        return event
+
+    detected_at_ms = start.get("received_at_ms")
+    confirmed_at_ms = event.get("received_at_ms")
+    if isinstance(detected_at_ms, int) and isinstance(confirmed_at_ms, int):
+        event["detected_at_ms"] = detected_at_ms
+        event["confirmed_at_ms"] = confirmed_at_ms
+        event["confirmation_latency_ms"] = max(0, confirmed_at_ms - detected_at_ms)
+
+    device_detected_ms = start.get("device_ms")
+    device_confirmed_ms = event.get("device_ms")
+    if isinstance(device_detected_ms, int) and isinstance(device_confirmed_ms, int):
+        event["device_detected_ms"] = device_detected_ms
+        event["device_confirmed_ms"] = device_confirmed_ms
+        event["device_confirmation_latency_ms"] = max(
+            0, device_confirmed_ms - device_detected_ms
+        )
+    return event
+
+
+def _sample_history(history, max_samples: int | None) -> list[dict]:
+    rows = list(history)
+    if (
+        not isinstance(max_samples, int)
+        or max_samples <= 0
+        or len(rows) <= max_samples
+    ):
+        return rows
+    if max_samples == 1:
+        return [deepcopy(rows[-1])]
+
+    last_index = len(rows) - 1
+    sampled = []
+    previous_index = -1
+    for slot in range(max_samples):
+        index = round((slot * last_index) / (max_samples - 1))
+        if index <= previous_index:
+            index = previous_index + 1
+        if index > last_index:
+            index = last_index
+        sampled.append(deepcopy(rows[index]))
+        previous_index = index
+    return sampled
 
 
 def _initial_node(node_id: str) -> dict:
@@ -110,7 +310,7 @@ class DashboardState:
         elif kind == "calibration" and data.get("status") == "ready":
             self._clear_verdict()
 
-    def snapshot(self, now_ms: int) -> dict:
+    def snapshot(self, now_ms: int, *, max_history_samples: int | None = None) -> dict:
         source = dict(self._source)
         last_data_ms = source.get("last_data_ms")
         replay_complete = source.get("mode") == "replay" and source.get("state") == "stopped"
@@ -133,32 +333,39 @@ class DashboardState:
             )
             node["map_weight"] = float(quality) if node["available"] else 0.0
 
-        transient = (
-            self._engineering_verdict == "NONE"
-            and self._fusion.get("motion", 0.0) >= ACTIVITY_MOTION_THRESHOLD
+        visible_engineering = _visible_engineering_verdict(
+            self._fusion, self._engineering_verdict
         )
-        visible_engineering = "ACTIVITY" if transient else self._engineering_verdict
         audience_verdict = (
             "感知数据不可用"
             if source["stale"]
             else _AUDIENCE_VERDICTS[visible_engineering]
         )
+        events = list(self._events)
 
         return {
             "schema": 1,
             "now_ms": now_ms,
             "audience_verdict": audience_verdict,
-            "engineering_verdict": self._engineering_verdict if not transient else "ACTIVITY",
+            "engineering_verdict": visible_engineering,
+            "fusion_status": _fusion_status(self._fusion, visible_engineering),
+            "demo_phase": _demo_phase(
+                source_stale=source["stale"],
+                fusion=self._fusion,
+                visible_engineering=visible_engineering,
+                verdict_node=self._verdict_node,
+                events=events,
+            ),
             "verdict_node": self._verdict_node,
             "source": source,
             "scene": deepcopy(SCENE),
             "nodes": nodes,
             "fusion": deepcopy(self._fusion),
-            "events": list(self._events),
+            "events": events,
             "histories": {
-                "fusion": list(self._fusion_history),
+                "fusion": _sample_history(self._fusion_history, max_history_samples),
                 "nodes": {
-                    node_id: list(history)
+                    node_id: _sample_history(history, max_history_samples)
                     for node_id, history in self._node_histories.items()
                 },
             },
@@ -224,6 +431,8 @@ class DashboardState:
         event = {"received_at_ms": received_at_ms, **deepcopy(data)}
         if isinstance(device_ms, int):
             event["device_ms"] = device_ms
+        event = _add_event_timing(self._events, event)
+        event = _decorate_event(event)
         self._events.appendleft(event)
         name = data.get("event")
         outcome = data.get("outcome")

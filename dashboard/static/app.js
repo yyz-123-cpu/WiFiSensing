@@ -13,6 +13,8 @@ const ui = {
   impact: document.querySelector("#impact-value"),
   presence: document.querySelector("#presence-value"),
   fusionState: document.querySelector("#fusion-state"),
+  demoPhase: document.querySelector("#demo-phase"),
+  demoDetail: document.querySelector("#demo-detail"),
   evidence: document.querySelector("#selected-evidence"),
   eventLog: document.querySelector("#event-log"),
   scene: document.querySelector("#scene-canvas"),
@@ -31,6 +33,12 @@ let snapshot = null;
 let socket = null;
 let reconnectTimer = null;
 let selectedEventIndex = 0;
+let renderPending = false;
+let lastVisualRenderMs = 0;
+let lastEventsSignature = "";
+let lastRenderedEventIndex = -1;
+let snapshotPollTimer = null;
+let snapshotScriptSequence = 0;
 
 const colors = {
   grid: "#697174",
@@ -45,6 +53,9 @@ const colors = {
 const spatialBaselineMinimumSamples = 80;
 const spatialBaselineExcludeRecent = 30;
 const spatialBaselineWindow = 120;
+const visualRenderIntervalMs = 500;
+const snapshotPollIntervalMs = 2000;
+const requestRenderFrame = (callback) => setTimeout(callback, 16);
 
 function number(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -53,6 +64,21 @@ function number(value) {
 function fixed(value, places = 2) {
   const parsed = number(value);
   return parsed === null ? "--" : parsed.toFixed(places);
+}
+
+function formatClockMs(ms) {
+  const parsed = number(ms);
+  if (parsed === null) return "--";
+  const date = new Date(parsed);
+  const time = date.toLocaleTimeString("zh-CN", { hour12: false });
+  return `${time}.${String(date.getMilliseconds()).padStart(3, "0")}`;
+}
+
+function formatDurationMs(ms) {
+  const parsed = number(ms);
+  if (parsed === null) return "--";
+  if (parsed < 1000) return `${Math.round(parsed)} ms`;
+  return `${(parsed / 1000).toFixed(2)} s`;
 }
 
 function median(values) {
@@ -74,6 +100,10 @@ function relativeSpatialResponse(node) {
   if (baseline === null || presence === null || motion === null || impact === null) return null;
   const presenceDelta = Math.max(0, presence - baseline);
   return Math.max(0, Math.min(1, presenceDelta * 3.5 + motion * 0.55 + impact * 0.20 - 0.22));
+}
+
+function spatialResponsesByNode(nodes) {
+  return new Map(nodes.map((node) => [node.node, relativeSpatialResponse(node)]));
 }
 
 function resizeCanvas(canvas) {
@@ -104,6 +134,7 @@ function drawScene() {
   ctx.clearRect(0, 0, width, height);
 
   const nodes = Object.values(snapshot.nodes || {});
+  const responses = spatialResponsesByNode(nodes);
   if (!snapshot.source?.stale) {
     const image = ctx.createImageData(Math.max(1, Math.floor(width / 3)), Math.max(1, Math.floor(height / 3)));
     for (let py = 0; py < image.height; py += 1) {
@@ -112,7 +143,7 @@ function drawScene() {
         let weightTotal = 0;
         for (const node of nodes) {
           const weight = number(node.map_weight) || 0;
-          const response = relativeSpatialResponse(node);
+          const response = responses.get(node.node);
           if (weight <= 0 || response === null) continue;
           const point = scenePoint(node, width, height);
           const heatX = (point.x / width) * image.width;
@@ -191,28 +222,46 @@ function drawTrace(canvas, series, markerMs = null, rangeStartMs = null, rangeEn
   const ctx = resizeCanvas(canvas);
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
+  const plotTop = 8;
+  const plotBottom = 14;
+  const plotRightPadding = 42;
+  const plotWidth = Math.max(1, width - plotRightPadding);
+  const plotHeight = Math.max(1, height - plotTop - plotBottom);
   ctx.clearRect(0, 0, width, height);
   ctx.strokeStyle = "rgba(120, 130, 133, .2)";
   for (let row = 1; row < 4; row += 1) {
     ctx.beginPath();
     ctx.moveTo(0, (height * row) / 4);
-    ctx.lineTo(width, (height * row) / 4);
+    ctx.lineTo(plotWidth, (height * row) / 4);
     ctx.stroke();
   }
-  for (const item of series) {
+  series.forEach((item, seriesIndex) => {
     const values = item.values || [];
-    if (values.length < 2) continue;
+    if (values.length < 2) return;
     ctx.strokeStyle = item.color;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
     values.forEach((value, index) => {
-      const x = (index / Math.max(values.length - 1, 1)) * width;
-      const y = height - Math.max(0, Math.min(1, value || 0)) * (height - 8) - 4;
+      const x = (index / Math.max(values.length - 1, 1)) * plotWidth;
+      const y = plotTop + (1 - Math.max(0, Math.min(1, value || 0))) * plotHeight;
       if (index === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     });
     ctx.stroke();
-  }
+    const latest = number(values[values.length - 1]);
+    if (latest !== null) {
+      const y = plotTop + (1 - Math.max(0, Math.min(1, latest))) * plotHeight;
+      const labelY = Math.max(9, Math.min(height - 4, y + (seriesIndex - (series.length - 1) / 2) * 10));
+      ctx.fillStyle = item.color;
+      ctx.beginPath();
+      ctx.arc(plotWidth, y, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      if (item.label) {
+        ctx.font = "9px Consolas";
+        ctx.fillText(item.label, plotWidth + 6, labelY);
+      }
+    }
+  });
   if (
     markerMs !== null
     && rangeStartMs !== null
@@ -221,7 +270,7 @@ function drawTrace(canvas, series, markerMs = null, rangeStartMs = null, rangeEn
     && markerMs >= rangeStartMs
     && markerMs <= rangeEndMs
   ) {
-    const x = ((markerMs - rangeStartMs) / (rangeEndMs - rangeStartMs)) * width;
+    const x = ((markerMs - rangeStartMs) / (rangeEndMs - rangeStartMs)) * plotWidth;
     ctx.strokeStyle = colors.hot;
     ctx.setLineDash([3, 3]);
     ctx.beginPath();
@@ -238,15 +287,15 @@ function renderTraces() {
   const rangeStartMs = number(fusion[0]?.received_at_ms);
   const rangeEndMs = number(fusion[fusion.length - 1]?.received_at_ms);
   drawTrace(ui.fusionTrace, [
-    { color: colors.good, values: fusion.map((row) => row.motion) },
-    { color: colors.hot, values: fusion.map((row) => row.impact) },
-    { color: colors.blue, values: fusion.map((row) => row.presence) },
+    { label: "M", color: colors.good, values: fusion.map((row) => row.motion) },
+    { label: "I", color: colors.hot, values: fusion.map((row) => row.impact) },
+    { label: "P", color: colors.blue, values: fusion.map((row) => row.presence) },
   ], eventMs, rangeStartMs, rangeEndMs);
   const nodes = snapshot?.histories?.nodes || {};
   drawTrace(ui.nodeTrace, [
-    { color: colors.quiet, values: (nodes["1"] || []).map((row) => row.presence) },
-    { color: colors.warn, values: (nodes["2"] || []).map((row) => row.presence) },
-    { color: colors.blue, values: (nodes["3"] || []).map((row) => row.presence) },
+    { label: "N1", color: colors.quiet, values: (nodes["1"] || []).map((row) => row.presence) },
+    { label: "N2", color: colors.warn, values: (nodes["2"] || []).map((row) => row.presence) },
+    { label: "N3", color: colors.blue, values: (nodes["3"] || []).map((row) => row.presence) },
   ], eventMs, rangeStartMs, rangeEndMs);
 }
 
@@ -256,11 +305,11 @@ function renderNodes() {
     row.className = node?.available || node?.transport_active ? "online" : node?.health?.quality ? "degraded" : "";
     const label = row.querySelector("b");
     label.textContent = node?.available
-      ? `在线  Q=${fixed(node.health.quality)}  P=${fixed(node.response.presence)}`
+      ? `在线  质量 ${fixed(node.health.quality)}  响应 ${fixed(node.response.presence)}`
       : node?.transport_active
         ? "链路在线 / 无逐节点遥测"
       : node?.health?.quality
-        ? `不可用于插值  Q=${fixed(node.health.quality)}`
+        ? `低质量  质量 ${fixed(node.health.quality)}`
         : "无数据";
   }
 }
@@ -270,30 +319,73 @@ function renderEvidence(event) {
     ui.evidence.innerHTML = "<div><dt>事件</dt><dd>尚未选择</dd></div>";
     return;
   }
-  const preferred = ["event", "outcome", "reason", "node", "device_ms", "presence_delta", "persistent_ratio", "low_motion_ratio", "healthy_ratio"];
+  const timingRows = [
+    ["首次检测", event.detected_at_ms, formatClockMs],
+    ["确认时间", event.confirmed_at_ms ?? event.received_at_ms, formatClockMs],
+    ["确认耗时", event.confirmation_latency_ms, formatDurationMs],
+    ["设备端耗时", event.device_confirmation_latency_ms, formatDurationMs],
+  ]
+    .filter((row) => row[1] !== undefined)
+    .map(([label, value, formatter]) => `<div><dt>${label}</dt><dd>${formatter(value)}</dd></div>`)
+    .join("");
+  const preferred = ["event", "display_outcome", "semantic", "outcome", "reason", "node", "device_ms", "presence_delta", "persistent_ratio", "low_motion_ratio", "healthy_ratio"];
   const rows = preferred
     .filter((key) => event[key] !== undefined)
     .map((key) => `<div><dt>${escapeHtml(key)}</dt><dd>${escapeHtml(String(event[key]))}</dd></div>`)
     .join("");
-  ui.evidence.innerHTML = rows || "<div><dt>事件</dt><dd>无可显示字段</dd></div>";
+  ui.evidence.innerHTML = timingRows + (rows || "<div><dt>事件</dt><dd>无可显示字段</dd></div>");
+}
+
+function eventSignature(events) {
+  return events.map((event) => [
+    event.received_at_ms,
+    event.device_ms,
+    event.event,
+    event.outcome,
+    event.verdict,
+    event.node,
+    event.confirmation_latency_ms,
+  ].join(":")).join("|");
 }
 
 function renderEvents() {
   const events = snapshot?.events || [];
   if (!events.length) {
-    ui.eventLog.innerHTML = '<li class="empty">暂无 ESP32 事件</li>';
-    renderEvidence(null);
+    if (lastEventsSignature !== "empty") {
+      ui.eventLog.innerHTML = '<li class="empty">暂无 ESP32 事件</li>';
+      renderEvidence(null);
+      lastEventsSignature = "empty";
+      lastRenderedEventIndex = -1;
+    }
     return;
   }
   selectedEventIndex = Math.min(selectedEventIndex, events.length - 1);
-  ui.eventLog.innerHTML = events.map((event, index) => {
-    const alert = ["LOCAL_PERSISTENT_CHANGE", "FALL_LIKE_OUTCOME"].includes(event.outcome);
-    return `<li data-index="${index}" class="${alert ? "alert " : ""}${index === selectedEventIndex ? "selected" : ""}">
-      ${escapeHtml(event.event || "EVENT")} · ${escapeHtml(event.outcome || event.verdict || "")}
-      ${event.node ? ` · N${event.node}` : ""}
-    </li>`;
-  }).join("");
-  renderEvidence(events[selectedEventIndex]);
+  const signature = eventSignature(events);
+  const selectionChanged = selectedEventIndex !== lastRenderedEventIndex;
+  if (signature !== lastEventsSignature || selectionChanged) {
+    ui.eventLog.innerHTML = events.map((event, index) => {
+      const alert = ["LOCAL_PERSISTENT_CHANGE", "FALL_LIKE_OUTCOME"].includes(event.outcome);
+      const eventTime = formatClockMs(event.confirmed_at_ms ?? event.received_at_ms);
+      const latency = event.confirmation_latency_ms !== undefined
+        ? ` · 耗时 ${formatDurationMs(event.confirmation_latency_ms)}`
+        : "";
+      return `<li data-index="${index}" class="${alert ? "alert " : ""}${index === selectedEventIndex ? "selected" : ""}">
+        <span>${escapeHtml(event.event || "EVENT")} · ${escapeHtml(event.display_outcome || event.outcome || event.verdict || "")}${event.node ? ` · N${event.node}` : ""}</span>
+        <small class="event-time">${escapeHtml(eventTime + latency)}</small>
+      </li>`;
+    }).join("");
+    renderEvidence(events[selectedEventIndex]);
+    lastEventsSignature = signature;
+    lastRenderedEventIndex = selectedEventIndex;
+  }
+}
+
+function renderVisuals(force = false) {
+  const now = Date.now();
+  if (!force && now - lastVisualRenderMs < visualRenderIntervalMs) return;
+  lastVisualRenderMs = now;
+  drawScene();
+  renderTraces();
 }
 
 function render() {
@@ -307,7 +399,12 @@ function render() {
   ui.motion.textContent = fixed(fusion.motion);
   ui.impact.textContent = fixed(fusion.impact);
   ui.presence.textContent = fixed(fusion.presence);
-  ui.fusionState.textContent = fusion.state || "--";
+  ui.fusionState.textContent = snapshot.fusion_status?.label || fusion.state || "--";
+  const demoPhase = snapshot.demo_phase || {};
+  ui.demoPhase.textContent = demoPhase.headline || "--";
+  ui.demoDetail.textContent = demoPhase.detail || "--";
+  ui.demoPhase.dataset.step = demoPhase.step || "";
+  ui.demoDetail.dataset.step = demoPhase.step || "";
 
   const state = snapshot.source?.state || "stopped";
   const mode = snapshot.source?.mode || snapshot.source?.source || "--";
@@ -326,8 +423,7 @@ function render() {
   document.querySelectorAll(".replay-only").forEach((control) => { control.hidden = !isReplay; });
   renderNodes();
   renderEvents();
-  drawScene();
-  renderTraces();
+  renderVisuals();
 }
 
 function escapeHtml(value) {
@@ -341,21 +437,67 @@ async function fetchSnapshot() {
     const response = await fetch("/api/snapshot", { cache: "no-store" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     snapshot = await response.json();
-    render();
+    scheduleRender();
   } catch (error) {
     ui.sourceDetail.textContent = `快照读取失败：${error.message}`;
   }
 }
 
+window.__dashboardSnapshot = (payload) => {
+  if (!payload || payload.schema !== 1) return;
+  snapshot = payload;
+  scheduleRender();
+};
+
+function loadSnapshotScript() {
+  snapshotScriptSequence += 1;
+  if (!snapshot) {
+    ui.sourceDetail.textContent = "正在同步快照";
+  }
+  const script = document.createElement("script");
+  script.async = true;
+  script.src = `/api/snapshot.js?seq=${snapshotScriptSequence}`;
+  script.onload = () => script.remove();
+  script.onerror = () => {
+    script.remove();
+    ui.sourceDetail.textContent = "快照脚本读取失败";
+  };
+  document.head.appendChild(script);
+}
+
+function scheduleRender() {
+  if (renderPending) return;
+  renderPending = true;
+  requestRenderFrame(() => {
+    renderPending = false;
+    try {
+      render();
+    } catch (error) {
+      ui.sourceDetail.textContent = `渲染失败：${error.message}`;
+      console.error(error);
+    }
+  });
+}
+
+function startSnapshotPolling() {
+  if (snapshotPollTimer !== null) return;
+  ui.sourceDetail.textContent = "正在连接";
+  loadSnapshotScript();
+  snapshotPollTimer = setInterval(loadSnapshotScript, snapshotPollIntervalMs);
+}
+
 function connect() {
   clearTimeout(reconnectTimer);
   const scheme = location.protocol === "https:" ? "wss" : "ws";
+  ui.sourceDetail.textContent = "正在连接 WebSocket";
   socket = new WebSocket(`${scheme}://${location.host}/ws`);
-  socket.addEventListener("open", fetchSnapshot);
+  socket.addEventListener("open", loadSnapshotScript);
   socket.addEventListener("message", (event) => {
     const message = JSON.parse(event.data);
-    if (message.kind === "snapshot") snapshot = message.data;
-    render();
+    if (message.kind === "snapshot") {
+      snapshot = message.data;
+      scheduleRender();
+    }
   });
   socket.addEventListener("close", () => {
     ui.sourceDetail.textContent = "连接断开，正在重试";
@@ -374,11 +516,12 @@ ui.eventLog.addEventListener("click", (event) => {
   if (!row) return;
   selectedEventIndex = Number(row.dataset.index);
   renderEvents();
-  drawScene();
+  renderVisuals(true);
 });
 ui.pause.addEventListener("click", () => replayCommand("pause"));
 ui.resume.addEventListener("click", () => replayCommand("resume"));
 ui.speed.addEventListener("change", () => replayCommand("speed", Number(ui.speed.value)));
-window.addEventListener("resize", () => { drawScene(); renderTraces(); });
+window.addEventListener("resize", () => { renderVisuals(true); });
 setInterval(() => { ui.clock.textContent = new Date().toLocaleTimeString("zh-CN", { hour12: false }); }, 1000);
+startSnapshotPolling();
 connect();
