@@ -294,7 +294,7 @@ bool sensing_calibrator_push(sensing_calibrator_t *calibrator, const sensing_csi
 {
     if (calibrator == NULL ||
         !sensing_frame_is_valid(frame) ||
-        calibrator->valid_frames == UINT32_MAX) {
+        calibrator->valid_frames >= UINT16_MAX) {
         return false;
     }
 

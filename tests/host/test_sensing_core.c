@@ -414,6 +414,21 @@ static void test_calibrator_rejects_mismatched_csi_length(void)
     TEST_ASSERT_EQUAL_INT(1, calibrator.valid_frames);
 }
 
+static void test_calibrator_rejects_frame_at_uint16_capacity_without_mutation(void)
+{
+    sensing_calibrator_t calibrator;
+    sensing_calibrator_t before_push;
+    sensing_csi_frame_t frame = sensing_calibration_frame(0);
+
+    sensing_calibrator_init(&calibrator);
+    calibrator.valid_frames = UINT16_MAX;
+    calibrator.observed_subcarriers = TEST_CALIBRATION_SUBCARRIERS;
+    before_push = calibrator;
+
+    TEST_ASSERT_FALSE(sensing_calibrator_push(&calibrator, &frame));
+    TEST_ASSERT_EQUAL_INT(0, memcmp(&before_push, &calibrator, sizeof(calibrator)));
+}
+
 static void test_calibrator_histogram_counters_saturate(void)
 {
     sensing_calibrator_t calibrator;
@@ -1230,6 +1245,7 @@ int main(void)
     test_calibrator_uses_absolute_noisy_limit_when_cohort_mad_is_zero();
     test_calibrator_rejects_fewer_than_twelve_healthy_carriers();
     test_calibrator_rejects_mismatched_csi_length();
+    test_calibrator_rejects_frame_at_uint16_capacity_without_mutation();
     test_calibrator_histogram_counters_saturate();
     test_calibrator_rejects_too_few_frames();
     test_calibrator_rejects_too_few_candidates();
