@@ -122,3 +122,12 @@
 - Completed the file-level reconciliation inventory and divided the remaining
   differences into radio/configuration, CSI features, scene memory/events,
   dashboard, and evidence batches.
+- Reconciled the final-field radio configuration, three-frame residual median,
+  quiet RSSI/residual rebasing, signed scene changes, impact context, scene
+  memory, final topology, and truthful edge-AI documentation.
+- Phase 0 verification passed: Python `116/116`; normal host CTest `10/10`;
+  strict host CTest `10/10`; JavaScript syntax check passed.
+- ESP-IDF 5.5.1 builds passed for coordinator (`0xbf7f0` bytes) and receiver 1
+  (`0xbe860` bytes); receiver overlay parity is covered by tests.
+- Committed the reconciliation as `d545dcc` and pushed
+  `origin/codex/algorithm-hardening`.

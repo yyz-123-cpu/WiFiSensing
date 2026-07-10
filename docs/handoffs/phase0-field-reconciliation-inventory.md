@@ -54,8 +54,6 @@ do not need migration:
 - `firmware/main/Kconfig.projbuild`
 - `firmware/sdkconfig.coordinator`
 - `firmware/sdkconfig.defaults`
-- `tools/capture_serial.py`
-- `tests/python/test_capture_serial.py`
 - `tests/python/test_firmware_config.py`
 
 Purpose: preserve channel-1/final-field radio behavior and the tested transmit
@@ -76,6 +74,8 @@ presence release, and static RSSI rebase as the starting point for Phase 1.
 - `firmware/components/local_change/local_change.c`
 - `firmware/main/app_main.c`
 - `tests/host/test_local_change.c`
+- `tools/capture_serial.py`
+- `tests/python/test_capture_serial.py`
 
 Purpose: separate static scene changes from topple-like events, carry signed
 scene deltas, retain impact context, and preserve re-arming behavior.
@@ -125,3 +125,17 @@ decisions while reconciling stale statements against the new master plan.
 Each batch must be reviewed as a semantic diff. A byte-for-byte directory copy
 is prohibited because main already contains newer publication and documentation
 changes.
+
+## Reconciliation Result
+
+- Batches A-D were migrated and their source/test files now match the preserved
+  final-field versions, except for reviewed non-behavioral improvements:
+  `esp_now_send_info_t` uses the public ESP-IDF callback type, one ring index
+  expression was simplified algebraically, and one block was re-indented.
+- The final-field audit and scene-memory implementation plan were preserved.
+- Differing older plans/checklists remain historical instead of overwriting the
+  new master plan.
+- The HyperFrames demo plan is unrelated to the algorithm baseline and remains
+  preserved in the source backup rather than being added to the algorithm
+  migration commit.
+- Generated builds, logs, caches, captures, and deliverables were not imported.

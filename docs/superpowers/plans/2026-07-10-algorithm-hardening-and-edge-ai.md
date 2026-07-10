@@ -29,7 +29,7 @@ phase.
 
 ### Phase 0 - Reconcile the Source of Truth
 
-Status: IN PROGRESS
+Status: COMPLETE
 
 Tasks:
 
@@ -37,13 +37,13 @@ Tasks:
       inventory without modifying it.
 - [x] Classify each difference as firmware algorithm, field configuration,
       dashboard, test, data/evidence, generated build output, or unrelated.
-- [ ] Migrate reviewed source, tests, and documentation into `D:\WiFi感知` in
+- [x] Migrate reviewed source, tests, and documentation into `D:\WiFi感知` in
       small logical changes; do not copy build directories or runtime logs.
-- [ ] Update the final topology to TX COM9, N1 COM6, N2 COM12, N3 COM13 and keep
+- [x] Update the final topology to TX COM9, N1 COM6, N2 COM12, N3 COM13 and keep
       the topology configurable rather than hard-coding it in algorithms.
-- [ ] Correct README/report claims so measured values and target values are
+- [x] Correct README/report claims so measured values and target values are
       visibly separated.
-- [ ] Run all host and Python tests from an ASCII build path, then push the
+- [x] Run all host and Python tests from an ASCII build path, then push the
       reconciled main branch.
 
 Acceptance gate:
@@ -156,9 +156,9 @@ Acceptance gate:
 
 ## Current Priority
 
-Only Phase 0 is active. The next concrete action is migration Batch A: radio and
-final-field configuration with its tests. No feature algorithm should be retuned
-before the source-of-truth reconciliation is complete.
+Phase 0 is complete. Phase 1 is the next phase, but no Phase 1 production change
+has started yet. Begin with failing tests for robust scale estimation and
+time-normalized windows before changing the sensing implementation.
 
 ## Phase 0 Inventory
 
@@ -166,6 +166,18 @@ before the source-of-truth reconciliation is complete.
 - Source backup: `D:\WiFiSensing-backup\final-field-source-20260710.zip`
 - Backup SHA-256:
   `9D9D3673F5784C7A00070C2446BBC73EBE5AF4CD47D28A2720B21CF69334C25E`
+
+## Phase 0 Acceptance Evidence
+
+- Python: `116/116` passed.
+- Host CTest: `10/10` passed.
+- Strict host CTest with `-Wall -Wextra -Werror -pedantic`: `10/10` passed.
+- JavaScript: `node --check dashboard/static/app.js` passed.
+- ESP-IDF 5.5.1 coordinator build passed; binary size `0xbf7f0` bytes.
+- ESP-IDF 5.5.1 receiver-1 build passed; binary size `0xbe860` bytes.
+- Receiver overlays are test-verified to differ only by node ID.
+- Reconciliation commit: `d545dcc`.
+- Remote branch: `origin/codex/algorithm-hardening`.
 
 ## Errors Encountered
 
