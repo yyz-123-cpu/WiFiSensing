@@ -217,6 +217,9 @@ figure figcaption span { color: #858d90; }
 }
 .property-section dd[data-step="confirming"] { color: var(--warn); }
 .property-section dd[data-step="confirmed"] { color: #df9c84; }
+.property-section dd[data-memory-state="object_added"] { color: var(--warn); }
+.property-section dd[data-memory-state="object_removed"] { color: var(--blue); }
+.property-section dd[data-memory-state="scene_changed"] { color: #c8cbcc; }
 
 .event-log { margin: 0; padding: 4px 6px 12px; list-style: none; font: 9px/1.5 Consolas, monospace; }
 .event-log li { padding: 6px 4px; border-bottom: 1px solid #34393b; color: #afb4b5; cursor: pointer; }

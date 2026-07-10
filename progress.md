@@ -105,3 +105,20 @@
 - Python tests pass 81/81; host CTest passes 9/9; ESP-IDF coordinator build
   passes. No board has been flashed with the Phase 2B image yet.
 - Evidence: `docs/bringup/phase-2b-dashboard-demo-report.md`.
+
+## 2026-07-10 Algorithm Review and Recovery Plan
+
+- Audited sensing features, fusion, event state machines, local scene change,
+  edge-dataset tooling, dashboard semantics, tests, and final-field evidence.
+- Confirmed that `D:\WiFi感知` GitHub main and the dirty final-field repository
+  `D:\WiFiSensing` contain divergent implementations.
+- Confirmed the current repository has an offline centroid baseline but no
+  board-invoked `.espdl` model; the independent holdout baseline is 56%.
+- Created the persistent five-phase hardening plan and marked Phase 0 source
+  reconciliation as the only active phase.
+- Created a source-only final-field backup at
+  `D:\WiFiSensing-backup\final-field-source-20260710.zip` and verified its
+  SHA-256 as `9D9D3673F5784C7A00070C2446BBC73EBE5AF4CD47D28A2720B21CF69334C25E`.
+- Completed the file-level reconciliation inventory and divided the remaining
+  differences into radio/configuration, CSI features, scene memory/events,
+  dashboard, and evidence batches.

@@ -27,6 +27,7 @@
 #define SENSING_COORDINATOR_DRAIN_BATCH 8U
 #define SENSING_FUSION_REPORT_HZ 10U
 #define SENSING_LOCAL_CHANGE_MIN_NODE_WEIGHT 0.50f
+#define SENSING_LOCAL_IMPACT_CONTEXT_MS UINT32_C(3000)
 
 _Static_assert(CONFIG_SENSING_TARGET_PPS > 0, "target sensing PPS must be nonzero");
 _Static_assert(CONFIG_SENSING_FEATURE_REPORT_HZ > 0, "feature report rate must be nonzero");
@@ -59,6 +60,7 @@ typedef struct {
     fall_detector_t fall_detector;
     uint8_t expected_macs[FUSION_NODE_COUNT][RADIO_LINK_MAC_LENGTH];
     bool expected_mac_configured[FUSION_NODE_COUNT];
+    uint32_t local_impact_context_until_ms;
     uint32_t decode_errors;
     uint32_t rejected_features;
 } coordinator_runtime_t;
@@ -295,31 +297,41 @@ static void coordinator_report_local_change_start(
 {
     printf("EVENT,schema=1,event=LOCAL_CHANGE_START,local_id=%" PRIu32
            ",node=%u,device_ms=%" PRIu32 ",baseline_presence=%.2f"
-           ",baseline_samples=%" PRIu32 "\n",
+           ",baseline_samples=%" PRIu32 ",impact_context=%u"
+           ",scene_occupied_before=%u\n",
            summary->id,
            (unsigned int)summary->node,
            now_ms,
            (double)summary->baseline_presence,
-           summary->baseline_samples);
+           summary->baseline_samples,
+           summary->impact_context ? 1U : 0U,
+           summary->scene_occupied_before ? 1U : 0U);
 }
 
 static void coordinator_report_local_change_end(
     const local_change_summary_t *summary,
     uint32_t now_ms)
 {
+    const bool persistent =
+        summary->verdict == LOCAL_CHANGE_VERDICT_LOCAL_PERSISTENT_CHANGE;
+    const char *semantic =
+        persistent ? (local_change_summary_is_object_topple_candidate(summary)
+                          ? "OBJECT_TOPPLE"
+                          : "STATIC_OBJECT_CHANGE")
+                   : "NONE";
+
     printf("EVENT,schema=1,event=LOCAL_CHANGE_END,local_id=%" PRIu32
            ",node=%u,device_ms=%" PRIu32 ",outcome=%s,semantic=%s,reason=%s"
            ",duration_ms=%" PRIu32 ",baseline_presence=%.2f"
            ",baseline_samples=%" PRIu32 ",post_presence_avg=%.2f"
            ",presence_delta=%.2f,persistent_ratio=%.2f"
-           ",low_motion_ratio=%.2f,healthy_ratio=%.2f\n",
+           ",low_motion_ratio=%.2f,healthy_ratio=%.2f,impact_context=%u"
+           ",scene_occupied_before=%u\n",
            summary->id,
            (unsigned int)summary->node,
            now_ms,
            local_change_verdict_name(summary->verdict),
-           summary->verdict == LOCAL_CHANGE_VERDICT_LOCAL_PERSISTENT_CHANGE
-               ? "OBJECT_TOPPLE"
-               : "NONE",
+           semantic,
            local_change_reason_name(summary->reason),
            summary->duration_ms,
            (double)summary->baseline_presence,
@@ -328,7 +340,14 @@ static void coordinator_report_local_change_end(
            (double)summary->presence_delta,
            (double)summary->persistent_ratio,
            (double)summary->low_motion_ratio,
-           (double)summary->healthy_ratio);
+           (double)summary->healthy_ratio,
+           summary->impact_context ? 1U : 0U,
+           summary->scene_occupied_before ? 1U : 0U);
+}
+
+static bool sensing_deadline_active(uint32_t now_ms, uint32_t deadline_ms)
+{
+    return deadline_ms != 0U && (int32_t)(deadline_ms - now_ms) >= 0;
 }
 
 static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
@@ -370,6 +389,14 @@ static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
     const bool episode_started =
         previous_episode_state == EVENT_EPISODE_IDLE &&
         event_episode_state(&runtime->event_episode) == EVENT_EPISODE_ACTIVE;
+    if (snapshot.active_nodes >= 2U && snapshot.impact_nodes >= 2U) {
+        runtime->local_impact_context_until_ms =
+            now_ms + SENSING_LOCAL_IMPACT_CONTEXT_MS;
+    }
+    if (episode_completed && completed_episode.max_impact_nodes >= 2U) {
+        runtime->local_impact_context_until_ms =
+            now_ms + SENSING_LOCAL_IMPACT_CONTEXT_MS;
+    }
     if (snapshot.motion >= EVENT_OUTCOME_LOW_MOTION_THRESHOLD) {
         event_outcome_note_disturbance(&runtime->event_outcome, now_ms);
     }
@@ -397,6 +424,8 @@ static void coordinator_runtime_report_fusion(coordinator_runtime_t *runtime,
                              &completed_outcome);
     local_change_observation_t local_observation = {
         .motion = snapshot.motion,
+        .impact_context = sensing_deadline_active(
+            now_ms, runtime->local_impact_context_until_ms),
     };
     memcpy(local_observation.node_presence,
            snapshot.node_presence,

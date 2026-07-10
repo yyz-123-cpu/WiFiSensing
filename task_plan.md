@@ -69,3 +69,14 @@
 - [ ] Flash COM3/COM4 and prove one-node feature uplink.
 - [ ] Identify and bind receiver node 2/3 factory MACs.
 - [ ] Run four-board transport, degraded-mode, and event acceptance.
+
+# 2026-07-10 Algorithm Hardening Program
+
+- [IN PROGRESS] Phase 0: reconcile the final-field repository with GitHub main.
+- [PENDING] Phase 1: robust and time-normalized CSI feature foundation.
+- [PENDING] Phase 2: unified quality-aware three-link event state machine.
+- [PENDING] Phase 3: real ESP-DL model training, export, and board deployment.
+- [PENDING] Phase 4: long-duration validation, UI semantics, and final evidence.
+
+Detailed plan and acceptance gates:
+`docs/superpowers/plans/2026-07-10-algorithm-hardening-and-edge-ai.md`

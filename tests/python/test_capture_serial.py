@@ -148,7 +148,7 @@ class ParseLineTests(unittest.TestCase):
             "reason=PERSISTENT_NODE_CHANGE_AND_STILLNESS,duration_ms=10000,"
             "baseline_presence=0.20,baseline_samples=50,post_presence_avg=1.00,"
             "presence_delta=0.80,persistent_ratio=1.00,low_motion_ratio=1.00,"
-            "healthy_ratio=1.00"
+            "healthy_ratio=1.00,impact_context=1,scene_occupied_before=1"
         )
 
         self.assertEqual(event["event"], "LOCAL_CHANGE_END")
@@ -157,6 +157,8 @@ class ParseLineTests(unittest.TestCase):
         self.assertEqual(event["outcome"], "LOCAL_PERSISTENT_CHANGE")
         self.assertEqual(event["semantic"], "OBJECT_TOPPLE")
         self.assertEqual(event["persistent_ratio"], 1.0)
+        self.assertEqual(event["impact_context"], 1)
+        self.assertEqual(event["scene_occupied_before"], 1)
 
     def test_parses_fusion_outcome_fields_as_a_complete_group(self):
         event = parse_line(
@@ -244,11 +246,25 @@ class ParseLineTests(unittest.TestCase):
             "local_verdict=LOCAL_PERSISTENT_CHANGE,"
             "local_reason=PERSISTENT_NODE_CHANGE_AND_STILLNESS"
         )
+        hold = parse_line(
+            "FUSION,motion=0.08,presence=0.72,impact=0.10,active=3,stale=0,"
+            "offline=0,impact_nodes=0,degraded=0,state=NORMAL,"
+            "local_id=1,local_state=CONFIRMED_HOLD,local_node=3,"
+            "local_verdict=NONE,local_reason=NONE"
+        )
+        recovery = parse_line(
+            "FUSION,motion=0.08,presence=0.32,impact=0.10,active=3,stale=0,"
+            "offline=0,impact_nodes=0,degraded=0,state=NORMAL,"
+            "local_id=1,local_state=RECOVERY_DEBOUNCE,local_node=3,"
+            "local_verdict=NONE,local_reason=NONE"
+        )
 
         self.assertEqual(idle["local_id"], 0)
         self.assertEqual(idle["local_node"], 0)
         self.assertEqual(completed["local_id"], 1)
         self.assertEqual(completed["local_verdict"], "LOCAL_PERSISTENT_CHANGE")
+        self.assertEqual(hold["local_state"], "CONFIRMED_HOLD")
+        self.assertEqual(recovery["local_state"], "RECOVERY_DEBOUNCE")
 
     def test_ignores_unstructured_log_line(self):
         self.assertIsNone(parse_line("I (123) wifi: started"))

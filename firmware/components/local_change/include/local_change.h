@@ -20,6 +20,12 @@
 #define LOCAL_CHANGE_REQUIRED_RATIO 0.80f
 #define LOCAL_CHANGE_STRONG_DELTA_THRESHOLD 0.38f
 #define LOCAL_CHANGE_STRONG_REQUIRED_RATIO 0.45f
+#define LOCAL_CHANGE_SCENE_OCCUPIED_THRESHOLD 0.55f
+#define LOCAL_CHANGE_RECENT_SCENE_OCCUPIED_THRESHOLD 0.50f
+#define LOCAL_CHANGE_SCENE_OCCUPIED_STABLE_MS UINT32_C(1000)
+#define LOCAL_CHANGE_SCENE_EMPTY_CLEAR_MS UINT32_C(3000)
+#define LOCAL_CHANGE_OBJECT_TOPPLE_RISE_DELTA_THRESHOLD 0.35f
+#define LOCAL_CHANGE_OBJECT_TOPPLE_DELTA_THRESHOLD 0.60f
 
 typedef enum {
     LOCAL_CHANGE_IDLE = 0,
@@ -54,6 +60,7 @@ typedef struct {
     float motion;
     float node_presence[LOCAL_CHANGE_NODE_COUNT];
     bool node_active[LOCAL_CHANGE_NODE_COUNT];
+    bool impact_context;
 } local_change_observation_t;
 
 typedef struct {
@@ -67,6 +74,8 @@ typedef struct {
     float persistent_ratio;
     float low_motion_ratio;
     float healthy_ratio;
+    bool impact_context;
+    bool scene_occupied_before;
     local_change_verdict_t verdict;
     local_change_reason_t reason;
 } local_change_summary_t;
@@ -97,8 +106,18 @@ typedef struct {
     uint32_t recovery_healthy_ms;
     uint32_t recovery_low_motion_ms;
     uint32_t recovery_samples;
+    uint32_t scene_latch_last_update_ms;
+    uint32_t scene_occupied_stable_ms;
+    uint32_t scene_empty_stable_ms;
     uint8_t candidate_node;
     uint8_t active_node;
+    bool candidate_impact_context;
+    bool active_impact_context;
+    bool active_scene_occupied_before;
+    bool scene_latch_has_update;
+    bool stable_scene_occupied;
+    int8_t candidate_direction;
+    int8_t active_direction;
     float frozen_baseline_presence;
     float post_presence_sum;
     float recovery_presence_sum;
@@ -116,6 +135,8 @@ uint32_t local_change_active_id(const local_change_verifier_t *verifier);
 uint8_t local_change_active_node(const local_change_verifier_t *verifier);
 const local_change_summary_t *local_change_latest(
     const local_change_verifier_t *verifier);
+bool local_change_summary_is_object_topple_candidate(
+    const local_change_summary_t *summary);
 const char *local_change_state_name(local_change_state_t state);
 const char *local_change_verdict_name(local_change_verdict_t verdict);
 const char *local_change_reason_name(local_change_reason_t reason);

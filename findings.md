@@ -190,3 +190,28 @@
 - `jeffallan/claude-skills@embedded-systems` 为 MIT，但内容较通用并大量使用 STM32 示例，与现有 ESP-IDF 方案和测试计划重叠，不引入。
 - Trail of Bits `c-review` 来源可信，但其说明明确不适用于 embedded/bare-metal；不作为本项目常规审查流程。代码质量代理仍重点检查边界、整数溢出、内存生命周期和并发安全。
 - 上下文管理继续使用 `planning-with-files`，并新增精简交接检查点；不安装来源较弱、安装量较低的上下文压缩类 skill。
+
+## 2026-07-10 Algorithm Audit Findings
+
+- The latest field-tested algorithm work is in the dirty `D:\WiFiSensing`
+  repository, while GitHub main is `D:\WiFi感知`; reconciliation is required
+  before further tuning.
+- `event_episode` defines impact-like and sustained-motion verdicts but currently
+  completes episodes as unknown, so its shape features do not affect decisions.
+- Current local-change logic can turn any persistent single-node scene change
+  into an object-topple message; placement, removal, and uprighting need separate
+  static-scene semantics.
+- Fusion health counts and impact votes are not consistently limited to effective
+  quality-weighted receivers.
+- Local-change baseline collection freezes after its initial window, preventing
+  normal long-term drift adaptation.
+- Subcarrier selection favors very low variance and divides by an extremely
+  small scale floor, which can amplify integer CSI quantization noise.
+- Feature windows use frame counts rather than elapsed time, so behavior changes
+  when receiver packet rates differ.
+- The current edge baseline is offline nearest-centroid inference; independent
+  holdout accuracy is 56%, and no `.espdl` model is invoked by firmware.
+- Dashboard Q and P semantics are conflated because the fusion weight overwrites
+  raw health/quality data.
+- The detailed remediation order and acceptance gates are recorded in
+  `docs/superpowers/plans/2026-07-10-algorithm-hardening-and-edge-ai.md`.

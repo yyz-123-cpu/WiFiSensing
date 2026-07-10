@@ -9,11 +9,11 @@ from copy import deepcopy
 SCENE = {
     "width_cm": 60,
     "height_cm": 50,
-    "coordinator": {"port": "COM4", "x": 30, "y": 6},
+    "coordinator": {"port": "COM9", "x": 30, "y": 6},
     "nodes": {
-        "1": {"port": "COM3", "x": 38, "y": 38},
-        "2": {"port": "COM5", "x": 46, "y": 18},
-        "3": {"port": "COM8", "x": 15, "y": 25},
+        "1": {"port": "COM6", "x": 30, "y": 44},
+        "2": {"port": "COM12", "x": 54, "y": 44},
+        "3": {"port": "COM13", "x": 6, "y": 44},
     },
 }
 
@@ -22,6 +22,7 @@ EVENT_LIMIT = 100
 STALE_AFTER_MS = 3_000
 ACTIVITY_MOTION_THRESHOLD = 0.20
 HEALTH_QUALITY_MINIMUM = 0.50
+SCENE_MEMORY_DELTA_EPSILON = 0.05
 
 _AUDIENCE_VERDICTS = {
     "NONE": "环境稳定",
@@ -87,7 +88,7 @@ def _demo_phase(
             "code": "UNAVAILABLE",
             "step": "unavailable",
             "headline": "感知数据不可用",
-            "detail": "串口数据已经过期，请检查 COM4 和 dashboard 服务。",
+            "detail": "串口数据已经过期，请检查 COM9 和 dashboard 服务。",
         }
 
     if visible_engineering == "LOCAL_PERSISTENT_CHANGE":
@@ -155,8 +156,11 @@ def _demo_phase(
 def _decorate_event(event: dict) -> dict:
     outcome = event.get("outcome")
     if event.get("event") == "LOCAL_CHANGE_END" and outcome == "LOCAL_PERSISTENT_CHANGE":
-        event.setdefault("semantic", "OBJECT_TOPPLE")
-        event["display_outcome"] = "物体倒伏"
+        semantic = event.setdefault("semantic", "OBJECT_TOPPLE")
+        if semantic == "STATIC_OBJECT_CHANGE":
+            event["display_outcome"] = "静态物体变化"
+        else:
+            event["display_outcome"] = "物体倒伏"
     elif outcome == "FALL_LIKE_OUTCOME":
         event["display_outcome"] = "疑似跌倒"
     elif isinstance(outcome, str):
@@ -245,6 +249,81 @@ def _initial_node(node_id: str) -> dict:
     }
 
 
+def _initial_scene_memory_node(node_id: str) -> dict:
+    return {
+        "node": int(node_id),
+        "state": "unknown",
+        "present": False,
+        "label": "No static scene memory",
+        "updated_at_ms": None,
+        "event_id": None,
+        "delta": None,
+        "baseline_presence": None,
+        "post_presence_avg": None,
+    }
+
+
+def _initial_scene_memory() -> dict:
+    nodes = {
+        node_id: _initial_scene_memory_node(node_id) for node_id in SCENE["nodes"]
+    }
+    return {
+        "nodes": nodes,
+        "summary": {
+            "state": "unknown",
+            "present": False,
+            "node": None,
+            "label": "No static scene memory",
+            "updated_at_ms": None,
+            "delta": None,
+        },
+    }
+
+
+def _scene_memory_update_from_static_change(previous: dict, event: dict) -> dict:
+    node = event.get("node")
+    if not isinstance(node, int) or str(node) not in SCENE["nodes"]:
+        return previous
+
+    delta = event.get("presence_delta")
+    previous_node = previous["nodes"][str(node)]
+    present = bool(previous_node.get("present"))
+    if isinstance(delta, (int, float)) and delta > SCENE_MEMORY_DELTA_EPSILON:
+        state = "object_added"
+        present = True
+        label = "Static object added"
+    elif isinstance(delta, (int, float)) and delta < -SCENE_MEMORY_DELTA_EPSILON:
+        state = "object_removed"
+        present = False
+        label = "Static object removed"
+    else:
+        state = "scene_changed"
+        label = "Static scene changed"
+
+    updated_node = {
+        **previous_node,
+        "state": state,
+        "present": present,
+        "label": label,
+        "updated_at_ms": event.get("received_at_ms"),
+        "event_id": event.get("local_id"),
+        "delta": delta,
+        "baseline_presence": event.get("baseline_presence"),
+        "post_presence_avg": event.get("post_presence_avg"),
+    }
+    updated = deepcopy(previous)
+    updated["nodes"][str(node)] = updated_node
+    updated["summary"] = {
+        "state": state,
+        "present": present,
+        "node": node,
+        "label": label,
+        "updated_at_ms": event.get("received_at_ms"),
+        "delta": delta,
+    }
+    return updated
+
+
 class DashboardState:
     """Reduce normalized protocol messages into one browser snapshot."""
 
@@ -266,6 +345,7 @@ class DashboardState:
         self._engineering_verdict = "NONE"
         self._verdict_node: int | None = None
         self._last_device_ms: int | None = None
+        self._scene_memory = _initial_scene_memory()
 
     def apply(self, message: dict) -> None:
         kind = message.get("kind")
@@ -277,6 +357,7 @@ class DashboardState:
         if isinstance(device_ms, int):
             if self._last_device_ms is not None and device_ms < self._last_device_ms:
                 self._clear_verdict()
+                self._clear_scene_memory()
             self._last_device_ms = device_ms
 
         if kind == "source_state":
@@ -289,6 +370,7 @@ class DashboardState:
                 and previous_state in {"reconnecting", "stopped"}
             ):
                 self._clear_verdict()
+                self._clear_scene_memory()
             return
         if kind == "diagnostic":
             self._diagnostics.update(data)
@@ -309,6 +391,7 @@ class DashboardState:
             self._apply_event(data, received_at_ms, device_ms)
         elif kind == "calibration" and data.get("status") == "ready":
             self._clear_verdict()
+            self._clear_scene_memory()
 
     def snapshot(self, now_ms: int, *, max_history_samples: int | None = None) -> dict:
         source = dict(self._source)
@@ -361,6 +444,7 @@ class DashboardState:
             "scene": deepcopy(SCENE),
             "nodes": nodes,
             "fusion": deepcopy(self._fusion),
+            "scene_memory": deepcopy(self._scene_memory),
             "events": events,
             "histories": {
                 "fusion": _sample_history(self._fusion_history, max_history_samples),
@@ -434,11 +518,21 @@ class DashboardState:
         event = _add_event_timing(self._events, event)
         event = _decorate_event(event)
         self._events.appendleft(event)
+        if (
+            event.get("event") == "LOCAL_CHANGE_END"
+            and event.get("outcome") == "LOCAL_PERSISTENT_CHANGE"
+            and event.get("semantic") == "STATIC_OBJECT_CHANGE"
+        ):
+            self._scene_memory = _scene_memory_update_from_static_change(
+                self._scene_memory,
+                event,
+            )
         name = data.get("event")
         outcome = data.get("outcome")
         if name == "LOCAL_CHANGE_END" and outcome == "LOCAL_PERSISTENT_CHANGE":
-            self._engineering_verdict = "LOCAL_PERSISTENT_CHANGE"
-            self._verdict_node = data.get("node")
+            if data.get("semantic") != "STATIC_OBJECT_CHANGE":
+                self._engineering_verdict = "LOCAL_PERSISTENT_CHANGE"
+                self._verdict_node = data.get("node")
         elif name == "OUTCOME_END" and outcome == "FALL_LIKE_OUTCOME":
             self._engineering_verdict = "FALL_LIKE_OUTCOME"
             self._verdict_node = data.get("node")
@@ -459,6 +553,9 @@ class DashboardState:
     def _clear_verdict(self) -> None:
         self._engineering_verdict = "NONE"
         self._verdict_node = None
+
+    def _clear_scene_memory(self) -> None:
+        self._scene_memory = _initial_scene_memory()
 
     def _node(self, node_id) -> dict | None:
         if not isinstance(node_id, int):

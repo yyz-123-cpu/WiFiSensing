@@ -78,6 +78,8 @@ _NUMERIC_FIELDS = {
     "local_id",
     "local_node",
     "persistent_ratio",
+    "impact_context",
+    "scene_occupied_before",
     "node1_motion",
     "node1_presence",
     "node1_impact",
@@ -157,7 +159,7 @@ _LOCAL_REASONS = {
     "POOR_NODE_HEALTH",
     "BASELINE_NOT_READY",
 }
-_LOCAL_STATES = {"IDLE", "VERIFYING"}
+_LOCAL_STATES = {"IDLE", "VERIFYING", "CONFIRMED_HOLD", "RECOVERY_DEBOUNCE"}
 _FUSION_LOCAL_VERDICTS = _LOCAL_VERDICTS | {"NONE"}
 _FUSION_LOCAL_REASONS = _LOCAL_REASONS | {"NONE", "COLLECTING"}
 _INTEGER_FIELDS = {
@@ -184,6 +186,8 @@ _INTEGER_FIELDS = {
     "outcome_episode_id",
     "local_id",
     "local_node",
+    "impact_context",
+    "scene_occupied_before",
 }
 _OUTCOME_REASON_BY_VERDICT = {
     "FALL_LIKE_OUTCOME": {"PERSISTENT_CHANGE_AND_STILLNESS"},
@@ -356,6 +360,14 @@ def parse_line(line):
                     or not _valid_node(event["local_node"])
                     or event["local_verdict"] != "NONE"
                     or event["local_reason"] != "COLLECTING"
+                ):
+                    return None
+            elif event["local_state"] in {"CONFIRMED_HOLD", "RECOVERY_DEBOUNCE"}:
+                if (
+                    event["local_id"] == 0
+                    or not _valid_node(event["local_node"])
+                    or event["local_verdict"] != "NONE"
+                    or event["local_reason"] != "NONE"
                 ):
                     return None
             elif event["local_id"] == 0:

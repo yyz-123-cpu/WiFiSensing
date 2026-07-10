@@ -12,6 +12,7 @@ const ui = {
   motion: document.querySelector("#motion-value"),
   impact: document.querySelector("#impact-value"),
   presence: document.querySelector("#presence-value"),
+  sceneMemory: document.querySelector("#scene-memory"),
   fusionState: document.querySelector("#fusion-state"),
   demoPhase: document.querySelector("#demo-phase"),
   demoDetail: document.querySelector("#demo-detail"),
@@ -64,6 +65,32 @@ function number(value) {
 function fixed(value, places = 2) {
   const parsed = number(value);
   return parsed === null ? "--" : parsed.toFixed(places);
+}
+
+function signedFixed(value) {
+  const parsed = number(value);
+  if (parsed === null) return "--";
+  return `${parsed >= 0 ? "+" : ""}${parsed.toFixed(2)}`;
+}
+
+function memoryStateText(state) {
+  if (state === "object_added") return "object added";
+  if (state === "object_removed") return "object removed";
+  if (state === "scene_changed") return "scene changed";
+  return "not learned";
+}
+
+function sceneMemoryText(memory) {
+  const summary = memory?.summary || {};
+  if (!summary.node) return "not learned";
+  const delta = signedFixed(summary.delta);
+  return `N${summary.node} ${memoryStateText(summary.state)}  dP ${delta}`;
+}
+
+function nodeMemoryText(memory, nodeId) {
+  const nodeMemory = memory?.nodes?.[String(nodeId)];
+  if (!nodeMemory || nodeMemory.state === "unknown") return "M --";
+  return `M ${memoryStateText(nodeMemory.state)} ${signedFixed(nodeMemory.delta)}`;
 }
 
 function formatClockMs(ms) {
@@ -311,6 +338,10 @@ function renderNodes() {
       : node?.health?.quality
         ? `低质量  质量 ${fixed(node.health.quality)}`
         : "无数据";
+    const memoryText = nodeMemoryText(snapshot?.scene_memory, row.dataset.node);
+    if (memoryText !== "M --") {
+      label.textContent = `${label.textContent}  ${memoryText}`;
+    }
   }
 }
 
@@ -364,7 +395,9 @@ function renderEvents() {
   const selectionChanged = selectedEventIndex !== lastRenderedEventIndex;
   if (signature !== lastEventsSignature || selectionChanged) {
     ui.eventLog.innerHTML = events.map((event, index) => {
-      const alert = ["LOCAL_PERSISTENT_CHANGE", "FALL_LIKE_OUTCOME"].includes(event.outcome);
+      const alert = event.outcome === "FALL_LIKE_OUTCOME"
+        || event.semantic === "OBJECT_TOPPLE"
+        || (event.outcome === "LOCAL_PERSISTENT_CHANGE" && event.semantic !== "STATIC_OBJECT_CHANGE");
       const eventTime = formatClockMs(event.confirmed_at_ms ?? event.received_at_ms);
       const latency = event.confirmation_latency_ms !== undefined
         ? ` · 耗时 ${formatDurationMs(event.confirmation_latency_ms)}`
@@ -399,6 +432,10 @@ function render() {
   ui.motion.textContent = fixed(fusion.motion);
   ui.impact.textContent = fixed(fusion.impact);
   ui.presence.textContent = fixed(fusion.presence);
+  if (ui.sceneMemory) {
+    ui.sceneMemory.textContent = sceneMemoryText(snapshot.scene_memory);
+    ui.sceneMemory.dataset.memoryState = snapshot.scene_memory?.summary?.state || "unknown";
+  }
   ui.fusionState.textContent = snapshot.fusion_status?.label || fusion.state || "--";
   const demoPhase = snapshot.demo_phase || {};
   ui.demoPhase.textContent = demoPhase.headline || "--";

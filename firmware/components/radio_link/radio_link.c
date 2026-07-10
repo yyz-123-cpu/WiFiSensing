@@ -166,10 +166,10 @@ static void radio_link_receive_bridge(const esp_now_recv_info_t *info,
                                         radio_link_context.receive_context);
 }
 
-static void radio_link_send_bridge(const uint8_t *mac_addr,
+static void radio_link_send_bridge(const esp_now_send_info_t *tx_info,
                                    esp_now_send_status_t status)
 {
-    (void)mac_addr;
+    (void)tx_info;
     (void)status;
 
     radio_link_tx_gate_complete(&radio_link_context.tx_gate);

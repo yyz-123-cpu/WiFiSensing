@@ -12,6 +12,7 @@
 #define SENSING_MIN_CALIBRATION_FRAMES 100
 #define SENSING_FAST_WINDOW 30
 #define SENSING_MEDIUM_WINDOW 100
+#define SENSING_SPATIAL_RESIDUAL_FILTER_WINDOW 3
 
 typedef struct {
     uint32_t sequence;
@@ -74,6 +75,7 @@ typedef struct {
     float fast_common_mode[SENSING_FAST_WINDOW];
     float fast_spatial_residual[SENSING_FAST_WINDOW];
     float medium_spatial_residual[SENSING_MEDIUM_WINDOW];
+    float spatial_residual_filter[SENSING_SPATIAL_RESIDUAL_FILTER_WINDOW];
     float latest_spatial_cv;
     float latest_common_mode;
     float latest_spatial_residual;
@@ -83,6 +85,8 @@ typedef struct {
     size_t fast_next;
     size_t medium_count;
     size_t medium_next;
+    size_t spatial_residual_filter_count;
+    size_t spatial_residual_filter_next;
     float previous_raw_distance;
     float previous_phase;
     float unwrapped_phase;
@@ -90,18 +94,22 @@ typedef struct {
     float filtered_rssi;
     float smoothed_presence;
     float occupancy_rssi_reference;
+    float spatial_residual_reference;
     uint32_t occupancy_candidate_start_us;
     uint32_t occupancy_last_timestamp_us;
+    uint32_t occupancy_static_rebase_start_us;
     bool initialized;
     bool has_raw_distance;
     bool has_phase;
     bool has_phase_velocity;
     bool has_filtered_rssi;
     bool has_smoothed_presence;
+    bool has_spatial_residual_reference;
     bool static_occupied;
     bool occupancy_candidate_active;
     bool occupancy_candidate_state;
     bool has_occupancy_timestamp;
+    bool occupancy_static_rebase_active;
 } sensing_pipeline_t;
 
 int sensing_core_api_version(void);

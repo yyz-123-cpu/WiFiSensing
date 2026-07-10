@@ -498,3 +498,41 @@ show hand-wave negative first, then bottle-topple positive. Explain the UI as
     `node=3`.
   - Dashboard returned to three active receivers with quality around
     `0.90-0.94` and empty-scene presence around `0.19-0.21`.
+
+# 2026-07-10 Authoritative Algorithm Hardening Checkpoint
+
+- Active branch: `codex/algorithm-hardening` in `D:\WiFi感知`.
+- Master execution plan:
+  `docs/superpowers/plans/2026-07-10-algorithm-hardening-and-edge-ai.md`.
+- Reconciliation inventory:
+  `docs/handoffs/phase0-field-reconciliation-inventory.md`.
+- `D:\WiFiSensing` is a preserved final-field evidence repository. Do not
+  modify, reset, or delete it while Phase 0 reconciliation is in progress.
+- Source-only backup:
+  `D:\WiFiSensing-backup\final-field-source-20260710.zip`, SHA-256
+  `9D9D3673F5784C7A00070C2446BBC73EBE5AF4CD47D28A2720B21CF69334C25E`.
+- Final field mapping:
+  - TX/coordinator: COM9
+  - N1: COM6, MAC `e0:72:a1:d2:58:38`
+  - N2: COM12, MAC `e0:72:a1:d3:6b:dc`
+  - N3: COM13, MAC `e0:72:a1:d2:6a:ac`
+- Fixed sensing channel: 1. Calibration accepts at least 50 PPS while the
+  target remains 100 PPS; runtime quality still down-weights weaker links.
+- Reconciled final-field behavior now includes:
+  - three-frame spatial-residual median filtering;
+  - quiet residual/RSSI reference adaptation and faster presence release;
+  - RSSI-only confirmed occupancy gain `0.55`, intentionally superseding the
+    earlier historical `1.0` full-scale experiment so an RSSI shift alone stays
+    below the local-change threshold;
+  - signed local scene changes and persistent scene memory;
+  - three-second multi-link impact context;
+  - static placement/removal separated from object-topple alarms;
+  - final dashboard geometry and scene-memory display.
+- Current edge-AI truth:
+  - offline nearest-centroid baseline only;
+  - independent holdout accuracy `0.56`;
+  - no firmware-invoked `.espdl` model yet;
+  - `92.43%`, `232 ms`, and `127 KB` are targets, not measured results.
+- Next active work after Phase 0 closes: Phase 1 robust/time-normalized CSI
+  features. Do not start free-form threshold tuning before the Phase 0 test and
+  build gate is recorded.

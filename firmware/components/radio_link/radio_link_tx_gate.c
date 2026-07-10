@@ -1,5 +1,7 @@
 #include "radio_link_tx_gate.h"
 
+#include <stddef.h>
+
 void radio_link_tx_gate_init(radio_link_tx_gate_t *gate, uint32_t timeout_us)
 {
     if (gate == NULL) {

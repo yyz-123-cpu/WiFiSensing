@@ -18,10 +18,10 @@ class DashboardStateTests(unittest.TestCase):
     def test_scene_matches_frozen_desktop_layout(self):
         self.assertEqual(SCENE["width_cm"], 60)
         self.assertEqual(SCENE["height_cm"], 50)
-        self.assertEqual(SCENE["coordinator"], {"port": "COM4", "x": 30, "y": 6})
-        self.assertEqual(SCENE["nodes"]["1"]["port"], "COM3")
-        self.assertEqual(SCENE["nodes"]["2"]["port"], "COM5")
-        self.assertEqual(SCENE["nodes"]["3"]["port"], "COM8")
+        self.assertEqual(SCENE["coordinator"], {"port": "COM9", "x": 30, "y": 6})
+        self.assertEqual(SCENE["nodes"]["1"], {"port": "COM6", "x": 30, "y": 44})
+        self.assertEqual(SCENE["nodes"]["2"], {"port": "COM12", "x": 54, "y": 44})
+        self.assertEqual(SCENE["nodes"]["3"], {"port": "COM13", "x": 6, "y": 44})
 
     def test_healthy_fusion_stream_is_stable(self):
         state = DashboardState()
@@ -68,6 +68,96 @@ class DashboardStateTests(unittest.TestCase):
         self.assertEqual(snapshot["events"][0]["display_outcome"], "物体倒伏")
         self.assertEqual(snapshot["fusion_status"]["code"], "OBJECT_TOPPLE_CONFIRMED")
         self.assertEqual(snapshot["fusion_status"]["label"], "物体倒伏已确认")
+
+    def test_static_object_change_is_logged_without_alarm(self):
+        state = DashboardState()
+        state.apply(message("fusion", 1_000, motion=0.0, presence=0.35, impact=0.0))
+        state.apply(
+            message(
+                "event",
+                1_200,
+                event="LOCAL_CHANGE_END",
+                outcome="LOCAL_PERSISTENT_CHANGE",
+                semantic="STATIC_OBJECT_CHANGE",
+                node=2,
+                local_id=7,
+                device_ms=11_000,
+            )
+        )
+
+        snapshot = state.snapshot(1_300)
+
+        self.assertEqual(snapshot["audience_verdict"], "环境稳定")
+        self.assertEqual(snapshot["engineering_verdict"], "NONE")
+        self.assertEqual(snapshot["events"][0]["semantic"], "STATIC_OBJECT_CHANGE")
+        self.assertEqual(snapshot["events"][0]["display_outcome"], "静态物体变化")
+        self.assertEqual(snapshot["fusion_status"]["code"], "STABLE")
+
+    def test_static_object_added_updates_scene_memory_without_alarm(self):
+        state = DashboardState()
+        state.apply(message("fusion", 1_000, motion=0.0, presence=0.35, impact=0.0))
+        state.apply(
+            message(
+                "event",
+                1_200,
+                event="LOCAL_CHANGE_END",
+                outcome="LOCAL_PERSISTENT_CHANGE",
+                semantic="STATIC_OBJECT_CHANGE",
+                node=2,
+                local_id=7,
+                baseline_presence=0.20,
+                post_presence_avg=0.68,
+                presence_delta=0.48,
+                device_ms=11_000,
+            )
+        )
+
+        snapshot = state.snapshot(1_300)
+
+        self.assertEqual(snapshot["engineering_verdict"], "NONE")
+        self.assertEqual(snapshot["scene_memory"]["nodes"]["2"]["state"], "object_added")
+        self.assertEqual(snapshot["scene_memory"]["nodes"]["2"]["present"], True)
+        self.assertEqual(snapshot["scene_memory"]["summary"]["state"], "object_added")
+        self.assertEqual(snapshot["scene_memory"]["summary"]["node"], 2)
+
+    def test_static_object_removed_updates_scene_memory_without_alarm(self):
+        state = DashboardState()
+        state.apply(
+            message(
+                "event",
+                1_000,
+                event="LOCAL_CHANGE_END",
+                outcome="LOCAL_PERSISTENT_CHANGE",
+                semantic="STATIC_OBJECT_CHANGE",
+                node=2,
+                local_id=7,
+                baseline_presence=0.20,
+                post_presence_avg=0.68,
+                presence_delta=0.48,
+            )
+        )
+        state.apply(
+            message(
+                "event",
+                2_000,
+                event="LOCAL_CHANGE_END",
+                outcome="LOCAL_PERSISTENT_CHANGE",
+                semantic="STATIC_OBJECT_CHANGE",
+                node=2,
+                local_id=8,
+                baseline_presence=0.68,
+                post_presence_avg=0.22,
+                presence_delta=-0.46,
+            )
+        )
+
+        snapshot = state.snapshot(2_100)
+
+        self.assertEqual(snapshot["engineering_verdict"], "NONE")
+        self.assertEqual(snapshot["scene_memory"]["nodes"]["2"]["state"], "object_removed")
+        self.assertEqual(snapshot["scene_memory"]["nodes"]["2"]["present"], False)
+        self.assertEqual(snapshot["scene_memory"]["summary"]["state"], "object_removed")
+        self.assertEqual(snapshot["scene_memory"]["summary"]["node"], 2)
 
     def test_display_fusion_status_does_not_expose_raw_fall_suspected_after_local_change(self):
         state = DashboardState()

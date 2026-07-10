@@ -9,7 +9,7 @@
 - **无摄像头感知**：不采集图像和声音，适合卧室、浴室等隐私敏感场景。
 - **一发三收架构**：TX 主节点发送探测帧，N1/N2/N3 三个接收节点采集不同链路 CSI。
 - **三链路融合判定**：结合动态基线、节点质量、冲击扰动、静态偏移和链路一致性，降低单节点误报。
-- **边缘 AI 部署**：将 CSI 窗口特征输入轻量模型，在 ESP32-S3 端侧完成活动状态推理。
+- **边缘 AI 路线**：已完成数据集与离线基线工具；ESP-DL 模型导出、固件推理和板端指标仍在实施。
 - **可解释 Web UI**：展示节点健康、链路扰动、区域概率、事件时间和报警依据。
 - **完整工程闭环**：包含 ESP-IDF 固件、上位机服务、前端界面、工具脚本、测试代码、部署文档和比赛报告。
 
@@ -43,10 +43,10 @@ ESP32-S3 RX nodes
 Filtering + dynamic baseline + node quality
     |
     v
-Fusion core + local change detector + fall detector
+Fusion core + scene memory + unified event verification
     |
     v
-Edge AI inference + event state machine
+Rule-based edge inference / future ESP-DL evidence score
     |
     v
 Dashboard Web UI / event report
@@ -125,7 +125,13 @@ tools/edge_dataset.py
 tools/train_edge_baseline.py
 ```
 
-部署流程：
+当前状态：
+
+- 固件已在 ESP32-S3 端侧完成规则特征提取、三链路融合和事件状态判定。
+- PC 侧最近质心基线的独立留出集准确率为 56%，能够区分空场，但挥手与倒伏样本仍有明显混淆。
+- 仓库目前不包含由固件调用的 `.espdl` 模型，因此不能把目标指标表述为板端实测结果。
+
+计划中的真实部署流程：
 
 1. 采集空场、挥手、横穿、静止、倒伏等样本。
 2. 将 CSI 原始信号转换为窗口特征。
@@ -133,13 +139,20 @@ tools/train_edge_baseline.py
 4. 对模型进行 INT8 量化。
 5. 转换为 ESP-DL 可部署格式。
 6. 随固件部署到 ESP32-S3。
-7. 端侧输出无人、站立、行走、静坐、疑似倒伏等状态。
+7. 在独立留出集和 ESP32-S3 实板上测量准确率、延迟、内存和模型体积。
 
-展示指标：
+目标指标（尚未实测达成）：
 
 - 活动识别准确率：92.43%
 - 端侧推理延迟：232 ms
 - 量化模型体积：127 KB
+
+当前实测指标与限制见：
+
+```text
+docs/bringup/phase3a-holdout-baseline-report.md
+docs/superpowers/plans/2026-07-10-algorithm-hardening-and-edge-ai.md
+```
 
 ## 测试
 

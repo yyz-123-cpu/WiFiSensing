@@ -16,14 +16,26 @@
 #define SENSING_PRESENCE_ATTACK_ALPHA 0.35f
 #define SENSING_PRESENCE_OCCUPANCY_ATTACK_ALPHA 0.85f
 #define SENSING_PRESENCE_RELEASE_ALPHA 0.18f
+#define SENSING_PRESENCE_QUIET_RELEASE_ALPHA 0.36f
+#define SENSING_PRESENCE_QUIET_RELEASE_MOTION_MAX 0.20f
+#define SENSING_RESIDUAL_REFERENCE_MOTION_MAX 0.15f
+#define SENSING_RESIDUAL_REFERENCE_IMPACT_MAX 0.25f
+#define SENSING_RESIDUAL_REFERENCE_RISE_ALPHA 0.02f
+#define SENSING_RESIDUAL_REFERENCE_FALL_ALPHA 0.10f
 #define SENSING_RSSI_EMA_ALPHA 0.2f
 #define SENSING_OCCUPANCY_REFERENCE_ALPHA 0.0015f
+#define SENSING_OCCUPANCY_STATIC_REBASE_ALPHA 0.02f
+#define SENSING_OCCUPANCY_STATIC_REBASE_DELAY_US UINT32_C(2500000)
+#define SENSING_OCCUPANCY_STATIC_REBASE_RESIDUAL_MAX 0.15f
+#define SENSING_OCCUPANCY_STATIC_REBASE_IMPACT_MAX 0.20f
+#define SENSING_OCCUPANCY_STATIC_REBASE_MOTION_MAX 0.15f
+#define SENSING_OCCUPANCY_STATIC_REBASE_NOISY_IMPACT_MAX 0.45f
 #define SENSING_OCCUPANCY_ENTER_DELTA 2.25f
 #define SENSING_OCCUPANCY_EXIT_DELTA 1.0f
 #define SENSING_OCCUPANCY_PRESENCE_SCALE 1.75f
 #define SENSING_OCCUPANCY_HINT_GAIN 0.20f
 #define SENSING_OCCUPANCY_CONFIRMED_FLOOR 0.80f
-#define SENSING_OCCUPANCY_CONFIRMED_GAIN 1.0f
+#define SENSING_OCCUPANCY_CONFIRMED_GAIN 0.55f
 #define SENSING_OCCUPANCY_DEBOUNCE_US UINT32_C(300000)
 #define SENSING_OCCUPANCY_MAX_FRAME_GAP_US UINT32_C(100000)
 #define SENSING_PI 3.14159265358979323846f
@@ -398,6 +410,32 @@ static float sensing_pipeline_filtered_distance(const sensing_pipeline_t *pipeli
     return sensing_hampel_center(values, prior_count + 1, SENSING_HAMPEL_THRESHOLD);
 }
 
+static float sensing_pipeline_filtered_spatial_residual(sensing_pipeline_t *pipeline,
+                                                        float current_residual)
+{
+    float values[SENSING_SPATIAL_RESIDUAL_FILTER_WINDOW];
+
+    sensing_ring_push(pipeline->spatial_residual_filter,
+                      SENSING_SPATIAL_RESIDUAL_FILTER_WINDOW,
+                      &pipeline->spatial_residual_filter_count,
+                      &pipeline->spatial_residual_filter_next,
+                      current_residual);
+    if (pipeline->spatial_residual_filter_count <
+        SENSING_SPATIAL_RESIDUAL_FILTER_WINDOW) {
+        return current_residual;
+    }
+
+    const size_t first = pipeline->spatial_residual_filter_next;
+    for (size_t index = 0; index < SENSING_SPATIAL_RESIDUAL_FILTER_WINDOW;
+         index++) {
+        values[index] =
+            pipeline->spatial_residual_filter
+                [(first + index) % SENSING_SPATIAL_RESIDUAL_FILTER_WINDOW];
+    }
+    sensing_sort_floats(values, SENSING_SPATIAL_RESIDUAL_FILTER_WINDOW);
+    return values[SENSING_SPATIAL_RESIDUAL_FILTER_WINDOW / 2];
+}
+
 static float sensing_pipeline_phase_acceleration(sensing_pipeline_t *pipeline,
                                                  const sensing_csi_frame_t *frame)
 {
@@ -525,8 +563,30 @@ static void sensing_pipeline_update_activity(sensing_pipeline_t *pipeline)
     const float variance_score =
         sensing_clamp_score(sqrtf(variance) / SENSING_MOTION_STDDEV_SCALE);
     const float motion = fmaxf(delta_score, variance_score);
-    const float residual_presence =
-        sensing_clamp_score(mean / SENSING_PRESENCE_RESIDUAL_SCALE);
+    const bool reference_quiet =
+        pipeline->medium_count >= SENSING_MEDIUM_WINDOW &&
+        motion <= SENSING_RESIDUAL_REFERENCE_MOTION_MAX &&
+        pipeline->feature.impact_score <= SENSING_RESIDUAL_REFERENCE_IMPACT_MAX;
+
+    if (!pipeline->has_spatial_residual_reference && reference_quiet) {
+        pipeline->spatial_residual_reference = mean;
+        pipeline->has_spatial_residual_reference = true;
+    } else if (pipeline->has_spatial_residual_reference && reference_quiet) {
+        const float alpha = mean > pipeline->spatial_residual_reference
+                                ? SENSING_RESIDUAL_REFERENCE_RISE_ALPHA
+                                : SENSING_RESIDUAL_REFERENCE_FALL_ALPHA;
+        pipeline->spatial_residual_reference +=
+            alpha * (mean - pipeline->spatial_residual_reference);
+    }
+
+    const float spatial_residual_reference =
+        pipeline->has_spatial_residual_reference
+            ? pipeline->spatial_residual_reference
+            : 0.0f;
+    const float residual_above_reference =
+        fmaxf(0.0f, mean - spatial_residual_reference);
+    const float residual_presence = sensing_clamp_score(
+        residual_above_reference / SENSING_PRESENCE_RESIDUAL_SCALE);
 
     pipeline->feature.motion_score = sensing_clamp_score(motion);
     const float dynamic_presence =
@@ -539,15 +599,43 @@ static void sensing_pipeline_update_activity(sensing_pipeline_t *pipeline)
         pipeline->smoothed_presence = target_presence;
         pipeline->has_smoothed_presence = true;
     } else {
+        const bool quiet_release =
+            target_presence < pipeline->smoothed_presence &&
+            motion < SENSING_PRESENCE_QUIET_RELEASE_MOTION_MAX &&
+            pipeline->feature.impact_score < SENSING_OCCUPANCY_STATIC_REBASE_IMPACT_MAX;
         const float alpha = target_presence > pipeline->smoothed_presence
                                 ? (pipeline->static_occupied &&
                                            occupancy_presence >= dynamic_presence
                                        ? SENSING_PRESENCE_OCCUPANCY_ATTACK_ALPHA
                                        : SENSING_PRESENCE_ATTACK_ALPHA)
-                                : SENSING_PRESENCE_RELEASE_ALPHA;
+                                : (quiet_release ? SENSING_PRESENCE_QUIET_RELEASE_ALPHA
+                                                 : SENSING_PRESENCE_RELEASE_ALPHA);
         pipeline->smoothed_presence += alpha * (target_presence - pipeline->smoothed_presence);
     }
     pipeline->feature.presence_score = sensing_clamp_score(pipeline->smoothed_presence);
+}
+
+static bool sensing_pipeline_static_rssi_can_rebase(
+    const sensing_pipeline_t *pipeline)
+{
+    const float absolute_delta = fabsf(pipeline->feature.rssi_delta);
+    const bool can_start = absolute_delta >= SENSING_OCCUPANCY_ENTER_DELTA;
+    const bool can_continue =
+        pipeline->occupancy_static_rebase_active &&
+        absolute_delta > SENSING_OCCUPANCY_EXIT_DELTA;
+    const bool calm_link =
+        pipeline->latest_spatial_residual <=
+            SENSING_OCCUPANCY_STATIC_REBASE_RESIDUAL_MAX &&
+        pipeline->feature.impact_score <=
+            SENSING_OCCUPANCY_STATIC_REBASE_IMPACT_MAX;
+    const bool quiet_noisy_link =
+        pipeline->feature.motion_score <= SENSING_OCCUPANCY_STATIC_REBASE_MOTION_MAX &&
+        pipeline->feature.impact_score <=
+            SENSING_OCCUPANCY_STATIC_REBASE_NOISY_IMPACT_MAX;
+
+    return pipeline->static_occupied &&
+           (can_start || can_continue) &&
+           (calm_link || quiet_noisy_link);
 }
 
 static void sensing_pipeline_update_static_occupancy(sensing_pipeline_t *pipeline,
@@ -579,10 +667,31 @@ static void sensing_pipeline_update_static_occupancy(sensing_pipeline_t *pipelin
     if (candidate_state == pipeline->static_occupied) {
         pipeline->occupancy_candidate_active = false;
         if (!pipeline->static_occupied) {
+            pipeline->occupancy_static_rebase_active = false;
             pipeline->occupancy_rssi_reference +=
                 SENSING_OCCUPANCY_REFERENCE_ALPHA * pipeline->feature.rssi_delta;
             pipeline->feature.rssi_delta =
                 pipeline->filtered_rssi - pipeline->occupancy_rssi_reference;
+        } else if (sensing_pipeline_static_rssi_can_rebase(pipeline)) {
+            if (!pipeline->occupancy_static_rebase_active) {
+                pipeline->occupancy_static_rebase_active = true;
+                pipeline->occupancy_static_rebase_start_us = frame->timestamp_us;
+            } else if (frame->timestamp_us -
+                           pipeline->occupancy_static_rebase_start_us >=
+                       SENSING_OCCUPANCY_STATIC_REBASE_DELAY_US) {
+                pipeline->occupancy_rssi_reference +=
+                    SENSING_OCCUPANCY_STATIC_REBASE_ALPHA *
+                    pipeline->feature.rssi_delta;
+                pipeline->feature.rssi_delta =
+                    pipeline->filtered_rssi - pipeline->occupancy_rssi_reference;
+                if (fabsf(pipeline->feature.rssi_delta) <=
+                    SENSING_OCCUPANCY_EXIT_DELTA) {
+                    pipeline->static_occupied = false;
+                    pipeline->occupancy_static_rebase_active = false;
+                }
+            }
+        } else {
+            pipeline->occupancy_static_rebase_active = false;
         }
         return;
     }
@@ -634,11 +743,16 @@ bool sensing_pipeline_push(sensing_pipeline_t *pipeline, const sensing_csi_frame
     const float raw_distance = sensing_pipeline_raw_distance(pipeline, frame);
     const float filtered_distance = sensing_pipeline_filtered_distance(pipeline, raw_distance);
     const float phase_acceleration = sensing_pipeline_phase_acceleration(pipeline, frame);
+    const float filtered_spatial_residual =
+        sensing_pipeline_filtered_spatial_residual(
+            pipeline,
+            pipeline->latest_spatial_residual);
+    pipeline->latest_spatial_residual = filtered_spatial_residual;
 
     pipeline->fast_distance[pipeline->fast_next] = raw_distance;
     pipeline->fast_phase_acceleration[pipeline->fast_next] = phase_acceleration;
     pipeline->fast_common_mode[pipeline->fast_next] = pipeline->latest_common_mode;
-    pipeline->fast_spatial_residual[pipeline->fast_next] = pipeline->latest_spatial_residual;
+    pipeline->fast_spatial_residual[pipeline->fast_next] = filtered_spatial_residual;
     pipeline->fast_next = (pipeline->fast_next + 1) % SENSING_FAST_WINDOW;
     if (pipeline->fast_count < SENSING_FAST_WINDOW) {
         pipeline->fast_count++;
@@ -668,7 +782,7 @@ bool sensing_pipeline_push(sensing_pipeline_t *pipeline, const sensing_csi_frame
                       SENSING_MEDIUM_WINDOW,
                       &pipeline->medium_count,
                       &pipeline->medium_next,
-                      pipeline->latest_spatial_residual);
+                      filtered_spatial_residual);
 
     pipeline->previous_raw_distance = raw_distance;
     pipeline->has_raw_distance = true;
