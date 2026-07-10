@@ -75,28 +75,33 @@ differ only by configured node ID.
 
 ## Reusable Commands
 
-Configure and run normal Host tests from the repository root:
+MinGW cannot reliably regenerate dependency files from the Chinese repository
+path. Configure and run Host tests from a real detached ASCII Git worktree:
 
 ```powershell
-cmake -S tests/host -B build/host -G "MinGW Makefiles"
-cmake --build build/host
-ctest --test-dir build/host --output-on-failure
+$hostCheck = 'D:\wifi-sensing-phase1a-host'
+git worktree add --detach $hostCheck HEAD
+cmake -S "$hostCheck\tests\host" -B "$hostCheck\build\host" `
+  -G "MinGW Makefiles"
+cmake --build "$hostCheck\build\host"
+ctest --test-dir "$hostCheck\build\host" --output-on-failure
 ```
 
 Run only the sensing executable during RED/GREEN cycles:
 
 ```powershell
-cmake --build build/host --target test_sensing_core
-& .\build\host\test_sensing_core.exe
+cmake --build "$hostCheck\build\host" --target test_sensing_core
+& "$hostCheck\build\host\test_sensing_core.exe"
 ```
 
 Configure and run the strict Host suite:
 
 ```powershell
-cmake -S tests/host -B build/host-strict -G "MinGW Makefiles" `
+cmake -S "$hostCheck\tests\host" -B "$hostCheck\build\host-strict" `
+  -G "MinGW Makefiles" `
   -D 'CMAKE_C_FLAGS=-Wall -Wextra -Werror -pedantic'
-cmake --build build/host-strict
-ctest --test-dir build/host-strict --output-on-failure
+cmake --build "$hostCheck\build\host-strict"
+ctest --test-dir "$hostCheck\build\host-strict" --output-on-failure
 ```
 
 Run Python tests:
@@ -684,3 +689,4 @@ timeline.
 |---|---:|---|
 | Parallel PowerShell plan-context read exceeded the wrapper timeout | 1 | Retried smaller UTF-8, non-login reads with 30-second per-command limits; all succeeded. |
 | `rg` returned exit 1 when an optional `scripts`/`.github` path did not exist | 2 | Do not include optional nonexistent paths in blocking parallel commands; use explicit existing paths or normalize no-match to exit 0. |
+| MinGW regenerated Host dependencies from the Chinese repository path and reported missing source/`DependInfo.cmake` files | 1 | Run Host CMake/CTest from a real detached ASCII Git worktree, matching the proven ESP-IDF path strategy. |
