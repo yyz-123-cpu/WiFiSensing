@@ -6,6 +6,10 @@
 #define SENSING_CALIBRATION_MEAN_EPSILON 0.000001f
 #define SENSING_MAX_IQ_AMPLITUDE 181.01934f
 #define SENSING_MAX_LOG_AMPLITUDE 5.204113f
+#define SENSING_DEAD_ZERO_RATIO 0.95f
+#define SENSING_SATURATION_RATIO 0.05f
+#define SENSING_NOISY_ABSOLUTE_LIMIT 0.35f
+#define SENSING_NOISY_COHORT_MULTIPLIER 3.0f
 #define SENSING_Z_SCORE_CLIP 6.0f
 #define SENSING_HAMPEL_THRESHOLD 3.0f
 #define SENSING_MOTION_DELTA_SCALE 2.0f
@@ -54,6 +58,18 @@ static void sensing_sort_floats(float *values, size_t length)
         }
         values[position] = value;
     }
+}
+
+static float sensing_sorted_median(const float *values, size_t length)
+{
+    const size_t upper_middle = length / 2U;
+
+    if (length == 0) {
+        return 0.0f;
+    }
+    return length % 2U == 0
+               ? (values[upper_middle - 1U] + values[upper_middle]) / 2.0f
+               : values[upper_middle];
 }
 
 int sensing_core_api_version(void)
@@ -347,6 +363,9 @@ bool sensing_calibrator_finalize(const sensing_calibrator_t *calibrator,
     float center_log[SENSING_MAX_SUBCARRIERS] = {0};
     float scale_log[SENSING_MAX_SUBCARRIERS] = {0};
     float relative_scale[SENSING_MAX_SUBCARRIERS] = {0};
+    float cohort_scale[SENSING_MAX_SUBCARRIERS] = {0};
+    float cohort_deviation[SENSING_MAX_SUBCARRIERS] = {0};
+    size_t cohort_count = 0;
 
     if (calibration == NULL) {
         return false;
@@ -361,8 +380,7 @@ bool sensing_calibrator_finalize(const sensing_calibrator_t *calibrator,
             ? UINT16_MAX
             : (uint16_t)calibrator->valid_frames;
     for (size_t index = 0; index < calibrator->observed_subcarriers; index++) {
-        if (calibrator->sample_count[index] != expected_sample_count ||
-            calibrator->zero_iq_count[index] == expected_sample_count) {
+        if (calibrator->sample_count[index] != expected_sample_count) {
             continue;
         }
 
@@ -376,7 +394,56 @@ bool sensing_calibrator_finalize(const sensing_calibrator_t *calibrator,
         }
         relative_scale[index] =
             scale_log[index] / fmaxf(fabsf(center_log[index]), 0.25f);
+
+        const float sample_count = (float)calibrator->sample_count[index];
+        const float zero_ratio = (float)calibrator->zero_iq_count[index] /
+                                 sample_count;
+        const float saturation_ratio =
+            (float)calibrator->saturation_count[index] / sample_count;
+
+        if (zero_ratio >= SENSING_DEAD_ZERO_RATIO ||
+            center_log[index] <= log1pf(2.0f)) {
+            calibration->rejected_dead++;
+            continue;
+        }
+        if (saturation_ratio >= SENSING_SATURATION_RATIO) {
+            calibration->rejected_saturated++;
+            continue;
+        }
+
         eligible[index] = true;
+        cohort_scale[cohort_count++] = relative_scale[index];
+    }
+
+    sensing_sort_floats(cohort_scale, cohort_count);
+    const float cohort_median = sensing_sorted_median(cohort_scale, cohort_count);
+    for (size_t index = 0; index < cohort_count; index++) {
+        cohort_deviation[index] = fabsf(cohort_scale[index] - cohort_median);
+    }
+    sensing_sort_floats(cohort_deviation, cohort_count);
+    const float cohort_mad = sensing_sorted_median(cohort_deviation, cohort_count);
+    const float noisy_limit =
+        cohort_mad == 0.0f
+            ? SENSING_NOISY_ABSOLUTE_LIMIT
+            : fminf(SENSING_NOISY_ABSOLUTE_LIMIT,
+                    cohort_median + SENSING_NOISY_COHORT_MULTIPLIER *
+                                        1.4826f * cohort_mad);
+
+    for (size_t index = 0; index < calibrator->observed_subcarriers; index++) {
+        if (!eligible[index]) {
+            continue;
+        }
+        if (relative_scale[index] > noisy_limit) {
+            eligible[index] = false;
+            calibration->rejected_noisy++;
+            continue;
+        }
+        calibration->healthy_candidates++;
+    }
+
+    if (calibration->healthy_candidates < SENSING_SELECTED_SUBCARRIERS) {
+        memset(calibration, 0, sizeof(*calibration));
+        return false;
     }
 
     for (size_t rank = 0; rank < calibrator->observed_subcarriers; rank++) {
