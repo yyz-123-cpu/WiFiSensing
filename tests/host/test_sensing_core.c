@@ -42,10 +42,14 @@ static void assert_calibration_is_zero(const sensing_calibration_t *calibration)
 {
     TEST_ASSERT_EQUAL_INT(0, calibration->count);
     TEST_ASSERT_FLOAT_WITHIN(0.0f, 0.0f, calibration->baseline_rssi);
+    TEST_ASSERT_EQUAL_INT(0, calibration->healthy_candidates);
+    TEST_ASSERT_EQUAL_INT(0, calibration->rejected_dead);
+    TEST_ASSERT_EQUAL_INT(0, calibration->rejected_saturated);
+    TEST_ASSERT_EQUAL_INT(0, calibration->rejected_noisy);
     for (size_t index = 0; index < SENSING_SELECTED_SUBCARRIERS; index++) {
         TEST_ASSERT_EQUAL_INT(0, calibration->indices[index]);
-        TEST_ASSERT_FLOAT_WITHIN(0.0f, 0.0f, calibration->baseline_mean[index]);
-        TEST_ASSERT_FLOAT_WITHIN(0.0f, 0.0f, calibration->baseline_stddev[index]);
+        TEST_ASSERT_FLOAT_WITHIN(0.0f, 0.0f, calibration->baseline_center_log[index]);
+        TEST_ASSERT_FLOAT_WITHIN(0.0f, 0.0f, calibration->baseline_scale_log[index]);
     }
 }
 
@@ -56,8 +60,8 @@ static sensing_calibration_t sensing_pipeline_calibration(void)
     calibration.count = SENSING_SELECTED_SUBCARRIERS;
     for (size_t index = 0; index < SENSING_SELECTED_SUBCARRIERS; index++) {
         calibration.indices[index] = (uint8_t)((index + 1) * 4);
-        calibration.baseline_mean[index] = 50.0f;
-        calibration.baseline_stddev[index] = 2.0f;
+        calibration.baseline_center_log[index] = log1pf(50.0f);
+        calibration.baseline_scale_log[index] = 0.04f;
     }
     calibration.baseline_rssi = -50.0f;
     return calibration;
@@ -217,13 +221,101 @@ static void test_calibrator_selects_stable_subcarriers(void)
         const uint8_t expected_index = (uint8_t)((index + 1) * 4);
 
         TEST_ASSERT_EQUAL_INT(expected_index, calibration.indices[index]);
-        TEST_ASSERT_FLOAT_WITHIN(0.02f, 49.99f, calibration.baseline_mean[index]);
-        TEST_ASSERT_TRUE(calibration.baseline_stddev[index] >= 0.001f);
+        TEST_ASSERT_FLOAT_WITHIN(0.06f, log1pf(50.0f),
+                                 calibration.baseline_center_log[index]);
+        TEST_ASSERT_TRUE(isfinite(calibration.baseline_scale_log[index]));
+        TEST_ASSERT_TRUE(calibration.baseline_scale_log[index] >= 0.015f);
+        TEST_ASSERT_TRUE(calibration.baseline_scale_log[index] < 0.20f);
         if (index > 0) {
             TEST_ASSERT_TRUE(calibration.indices[index] -
                                  calibration.indices[index - 1] >=
                              2);
         }
+    }
+    TEST_ASSERT_EQUAL_INT(0, calibration.healthy_candidates);
+    TEST_ASSERT_EQUAL_INT(0, calibration.rejected_dead);
+    TEST_ASSERT_EQUAL_INT(0, calibration.rejected_saturated);
+    TEST_ASSERT_EQUAL_INT(0, calibration.rejected_noisy);
+}
+
+static void test_calibrator_uses_robust_log_scale_with_quantization_floor(void)
+{
+    sensing_calibrator_t calibrator;
+    sensing_calibration_t calibration;
+
+    sensing_calibrator_init(&calibrator);
+    for (uint32_t frame_index = 0; frame_index < 120; frame_index++) {
+        sensing_csi_frame_t frame = sensing_calibration_frame(frame_index);
+
+        for (size_t carrier = 0; carrier < TEST_CALIBRATION_SUBCARRIERS; carrier++) {
+            if (!sensing_test_is_stable_subcarrier(carrier)) {
+                continue;
+            }
+            const int8_t amplitude = frame_index < 3
+                                         ? 10
+                                         : (frame_index < 6
+                                                ? 90
+                                                : (int8_t)(49 + frame_index % 3));
+
+            frame.csi[carrier * 2] = 0;
+            frame.csi[carrier * 2 + 1] = amplitude;
+        }
+        TEST_ASSERT_TRUE(sensing_calibrator_push(&calibrator, &frame));
+    }
+
+    TEST_ASSERT_TRUE(sensing_calibrator_finalize(&calibrator, &calibration));
+    TEST_ASSERT_EQUAL_INT(SENSING_SELECTED_SUBCARRIERS, calibration.count);
+    for (size_t index = 0; index < calibration.count; index++) {
+        TEST_ASSERT_FLOAT_WITHIN(0.06f, log1pf(50.0f),
+                                 calibration.baseline_center_log[index]);
+        TEST_ASSERT_TRUE(isfinite(calibration.baseline_scale_log[index]));
+        TEST_ASSERT_TRUE(calibration.baseline_scale_log[index] >= 0.015f);
+        TEST_ASSERT_TRUE(calibration.baseline_scale_log[index] < 0.20f);
+    }
+}
+
+static void test_calibrator_rejects_mismatched_csi_length(void)
+{
+    sensing_calibrator_t calibrator;
+    sensing_csi_frame_t first = sensing_calibration_frame(0);
+    sensing_csi_frame_t mismatched = sensing_calibration_frame(1);
+
+    sensing_calibrator_init(&calibrator);
+    TEST_ASSERT_TRUE(sensing_calibrator_push(&calibrator, &first));
+    TEST_ASSERT_EQUAL_INT(TEST_CALIBRATION_SUBCARRIERS,
+                          calibrator.observed_subcarriers);
+
+    mismatched.csi_len -= 2;
+    TEST_ASSERT_FALSE(sensing_calibrator_push(&calibrator, &mismatched));
+    TEST_ASSERT_EQUAL_INT(1, calibrator.valid_frames);
+}
+
+static void test_calibrator_histogram_counters_saturate(void)
+{
+    sensing_calibrator_t calibrator;
+    sensing_csi_frame_t frame = sensing_calibration_frame(0);
+    const size_t carrier = 4;
+
+    sensing_calibrator_init(&calibrator);
+    TEST_ASSERT_TRUE(sensing_calibrator_push(&calibrator, &frame));
+
+    calibrator.sample_count[carrier] = UINT16_MAX;
+    calibrator.zero_iq_count[carrier] = UINT16_MAX;
+    calibrator.saturation_count[carrier] = UINT16_MAX;
+    for (size_t bin = 0; bin < SENSING_CALIBRATION_HISTOGRAM_BINS; bin++) {
+        calibrator.amplitude_histogram[carrier][bin] = UINT16_MAX;
+    }
+
+    frame.csi[carrier * 2] = INT8_MAX;
+    frame.csi[carrier * 2 + 1] = INT8_MAX;
+    TEST_ASSERT_TRUE(sensing_calibrator_push(&calibrator, &frame));
+
+    TEST_ASSERT_EQUAL_INT(UINT16_MAX, calibrator.sample_count[carrier]);
+    TEST_ASSERT_EQUAL_INT(UINT16_MAX, calibrator.zero_iq_count[carrier]);
+    TEST_ASSERT_EQUAL_INT(UINT16_MAX, calibrator.saturation_count[carrier]);
+    for (size_t bin = 0; bin < SENSING_CALIBRATION_HISTOGRAM_BINS; bin++) {
+        TEST_ASSERT_EQUAL_INT(UINT16_MAX,
+                              calibrator.amplitude_histogram[carrier][bin]);
     }
 }
 
@@ -287,12 +379,12 @@ static void test_pipeline_rejects_invalid_calibration_and_stays_small(void)
     assert_memory_is_zero(&pipeline, sizeof(pipeline));
 
     calibration = sensing_pipeline_calibration();
-    calibration.baseline_stddev[3] = 0.0f;
+    calibration.baseline_scale_log[3] = 0.0f;
     TEST_ASSERT_FALSE(sensing_pipeline_init(&pipeline, &calibration));
     assert_memory_is_zero(&pipeline, sizeof(pipeline));
 
     calibration = sensing_pipeline_calibration();
-    calibration.baseline_mean[3] = NAN;
+    calibration.baseline_center_log[3] = NAN;
     TEST_ASSERT_FALSE(sensing_pipeline_init(&pipeline, &calibration));
     assert_memory_is_zero(&pipeline, sizeof(pipeline));
 }
@@ -965,7 +1057,8 @@ int main(void)
 {
     sensing_csi_frame_t frame = sensing_test_frame();
 
-    TEST_ASSERT_EQUAL_INT(2, sensing_core_api_version());
+    TEST_ASSERT_EQUAL_INT(3, sensing_core_api_version());
+    TEST_ASSERT_TRUE(sizeof(sensing_calibrator_t) < 32U * 1024U);
     TEST_ASSERT_TRUE(sensing_frame_is_valid(&frame));
 
     frame.first_word_invalid = true;
@@ -1008,6 +1101,9 @@ int main(void)
     test_online_stats();
     test_hampel_center();
     test_calibrator_selects_stable_subcarriers();
+    test_calibrator_uses_robust_log_scale_with_quantization_floor();
+    test_calibrator_rejects_mismatched_csi_length();
+    test_calibrator_histogram_counters_saturate();
     test_calibrator_rejects_too_few_frames();
     test_calibrator_rejects_too_few_candidates();
     test_pipeline_rejects_invalid_calibration_and_stays_small();

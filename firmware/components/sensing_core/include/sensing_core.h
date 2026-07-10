@@ -10,6 +10,7 @@
 #define SENSING_HAMPEL_MAX_WINDOW 31
 #define SENSING_SELECTED_SUBCARRIERS 12
 #define SENSING_MIN_CALIBRATION_FRAMES 100
+#define SENSING_CALIBRATION_HISTOGRAM_BINS 64
 #define SENSING_FAST_WINDOW 30
 #define SENSING_MEDIUM_WINDOW 100
 #define SENSING_SPATIAL_RESIDUAL_FILTER_WINDOW 3
@@ -33,16 +34,25 @@ typedef struct {
 
 typedef struct {
     uint32_t valid_frames;
-    sensing_online_stats_t amplitude[SENSING_MAX_SUBCARRIERS];
+    uint16_t amplitude_histogram[SENSING_MAX_SUBCARRIERS]
+                                [SENSING_CALIBRATION_HISTOGRAM_BINS];
+    uint16_t sample_count[SENSING_MAX_SUBCARRIERS];
+    uint16_t zero_iq_count[SENSING_MAX_SUBCARRIERS];
+    uint16_t saturation_count[SENSING_MAX_SUBCARRIERS];
     sensing_online_stats_t rssi;
+    uint16_t observed_subcarriers;
 } sensing_calibrator_t;
 
 typedef struct {
     uint8_t count;
     uint8_t indices[SENSING_SELECTED_SUBCARRIERS];
-    float baseline_mean[SENSING_SELECTED_SUBCARRIERS];
-    float baseline_stddev[SENSING_SELECTED_SUBCARRIERS];
+    float baseline_center_log[SENSING_SELECTED_SUBCARRIERS];
+    float baseline_scale_log[SENSING_SELECTED_SUBCARRIERS];
     float baseline_rssi;
+    uint16_t healthy_candidates;
+    uint16_t rejected_dead;
+    uint16_t rejected_saturated;
+    uint16_t rejected_noisy;
 } sensing_calibration_t;
 
 typedef struct {

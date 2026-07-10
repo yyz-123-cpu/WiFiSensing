@@ -4,7 +4,8 @@
 #include <string.h>
 
 #define SENSING_CALIBRATION_MEAN_EPSILON 0.000001f
-#define SENSING_CALIBRATION_STDDEV_FLOOR 0.001f
+#define SENSING_MAX_IQ_AMPLITUDE 181.01934f
+#define SENSING_MAX_LOG_AMPLITUDE 5.204113f
 #define SENSING_Z_SCORE_CLIP 6.0f
 #define SENSING_HAMPEL_THRESHOLD 3.0f
 #define SENSING_MOTION_DELTA_SCALE 2.0f
@@ -57,7 +58,7 @@ static void sensing_sort_floats(float *values, size_t length)
 
 int sensing_core_api_version(void)
 {
-    return 2;
+    return 3;
 }
 
 bool sensing_frame_is_valid(const sensing_csi_frame_t *frame)
@@ -77,6 +78,133 @@ float sensing_iq_amplitude(int8_t imaginary, int8_t real)
     const float real_value = real;
 
     return sqrtf(imaginary_value * imaginary_value + real_value * real_value);
+}
+
+static float sensing_log_amplitude(int8_t imaginary, int8_t real)
+{
+    const float amplitude = fminf(sensing_iq_amplitude(imaginary, real),
+                                  SENSING_MAX_IQ_AMPLITUDE);
+
+    return log1pf(amplitude);
+}
+
+static size_t sensing_log_histogram_bin(float value)
+{
+    const float scaled = value * (float)SENSING_CALIBRATION_HISTOGRAM_BINS /
+                         SENSING_MAX_LOG_AMPLITUDE;
+    const size_t bin = scaled <= 0.0f ? 0U : (size_t)scaled;
+
+    return bin >= SENSING_CALIBRATION_HISTOGRAM_BINS
+               ? SENSING_CALIBRATION_HISTOGRAM_BINS - 1U
+               : bin;
+}
+
+static float sensing_log_histogram_bin_center(size_t bin)
+{
+    return ((float)bin + 0.5f) * SENSING_MAX_LOG_AMPLITUDE /
+           (float)SENSING_CALIBRATION_HISTOGRAM_BINS;
+}
+
+static void sensing_saturating_increment_u16(uint16_t *value)
+{
+    if (*value < UINT16_MAX) {
+        (*value)++;
+    }
+}
+
+static uint32_t sensing_log_histogram_total(
+    const uint16_t histogram[SENSING_CALIBRATION_HISTOGRAM_BINS])
+{
+    uint32_t total = 0;
+
+    for (size_t bin = 0; bin < SENSING_CALIBRATION_HISTOGRAM_BINS; bin++) {
+        total += histogram[bin];
+    }
+    return total;
+}
+
+static float sensing_log_histogram_quantile(
+    const uint16_t histogram[SENSING_CALIBRATION_HISTOGRAM_BINS],
+    uint32_t total,
+    float quantile)
+{
+    if (total == 0) {
+        return 0.0f;
+    }
+
+    uint32_t target = (uint32_t)ceilf(quantile * (float)total);
+    uint32_t cumulative = 0;
+
+    if (target == 0) {
+        target = 1;
+    }
+    for (size_t bin = 0; bin < SENSING_CALIBRATION_HISTOGRAM_BINS; bin++) {
+        cumulative += histogram[bin];
+        if (cumulative >= target) {
+            return sensing_log_histogram_bin_center(bin);
+        }
+    }
+    return sensing_log_histogram_bin_center(SENSING_CALIBRATION_HISTOGRAM_BINS - 1U);
+}
+
+static float sensing_log_histogram_mad(
+    const uint16_t histogram[SENSING_CALIBRATION_HISTOGRAM_BINS],
+    uint32_t total,
+    float center_log)
+{
+    if (total == 0) {
+        return 0.0f;
+    }
+
+    const size_t center_bin = sensing_log_histogram_bin(center_log);
+    const uint32_t target = (total + 1U) / 2U;
+    uint32_t cumulative = histogram[center_bin];
+
+    if (cumulative >= target) {
+        return 0.0f;
+    }
+    for (size_t distance = 1; distance < SENSING_CALIBRATION_HISTOGRAM_BINS;
+         distance++) {
+        if (center_bin >= distance) {
+            cumulative += histogram[center_bin - distance];
+        }
+        if (center_bin + distance < SENSING_CALIBRATION_HISTOGRAM_BINS) {
+            cumulative += histogram[center_bin + distance];
+        }
+        if (cumulative >= target) {
+            return (float)distance * SENSING_MAX_LOG_AMPLITUDE /
+                   (float)SENSING_CALIBRATION_HISTOGRAM_BINS;
+        }
+    }
+    return SENSING_MAX_LOG_AMPLITUDE;
+}
+
+static float sensing_log_quantization_floor(float center_log)
+{
+    float rounded_amplitude = roundf(expm1f(center_log));
+
+    rounded_amplitude = fmaxf(1.0f, fminf(180.0f, rounded_amplitude));
+    return log1pf(rounded_amplitude + 1.0f) - log1pf(rounded_amplitude);
+}
+
+static void sensing_log_histogram_metrics(
+    const uint16_t histogram[SENSING_CALIBRATION_HISTOGRAM_BINS],
+    float *center_log,
+    float *scale_log)
+{
+    const uint32_t total = sensing_log_histogram_total(histogram);
+    const float lower_quartile =
+        sensing_log_histogram_quantile(histogram, total, 0.25f);
+    const float center = sensing_log_histogram_quantile(histogram, total, 0.50f);
+    const float upper_quartile =
+        sensing_log_histogram_quantile(histogram, total, 0.75f);
+    const float mad = sensing_log_histogram_mad(histogram, total, center);
+    const float iqr = upper_quartile - lower_quartile;
+
+    *center_log = center;
+    *scale_log = fmaxf(1.4826f * mad,
+                       fmaxf(iqr / 1.349f,
+                             sensing_log_quantization_floor(center)));
 }
 
 void sensing_stats_push(sensing_online_stats_t *stats, float value)
@@ -155,10 +283,28 @@ bool sensing_calibrator_push(sensing_calibrator_t *calibrator, const sensing_csi
     }
 
     const size_t subcarrier_count = frame->csi_len / 2;
+    if (calibrator->valid_frames > 0 &&
+        calibrator->observed_subcarriers != subcarrier_count) {
+        return false;
+    }
+    if (calibrator->valid_frames == 0) {
+        calibrator->observed_subcarriers = (uint16_t)subcarrier_count;
+    }
+
     for (size_t index = 0; index < subcarrier_count; index++) {
-        sensing_stats_push(&calibrator->amplitude[index],
-                           sensing_iq_amplitude(frame->csi[index * 2],
-                                                frame->csi[index * 2 + 1]));
+        const int8_t imaginary = frame->csi[index * 2];
+        const int8_t real = frame->csi[index * 2 + 1];
+        const size_t bin = sensing_log_histogram_bin(sensing_log_amplitude(imaginary, real));
+
+        sensing_saturating_increment_u16(&calibrator->amplitude_histogram[index][bin]);
+        sensing_saturating_increment_u16(&calibrator->sample_count[index]);
+        if (imaginary == 0 && real == 0) {
+            sensing_saturating_increment_u16(&calibrator->zero_iq_count[index]);
+        }
+        if (imaginary == INT8_MIN || imaginary == INT8_MAX ||
+            real == INT8_MIN || real == INT8_MAX) {
+            sensing_saturating_increment_u16(&calibrator->saturation_count[index]);
+        }
     }
     sensing_stats_push(&calibrator->rssi, (float)frame->rssi);
     calibrator->valid_frames++;
@@ -197,6 +343,10 @@ bool sensing_calibrator_finalize(const sensing_calibrator_t *calibrator,
                                  sensing_calibration_t *calibration)
 {
     bool ranked[SENSING_MAX_SUBCARRIERS] = {false};
+    bool eligible[SENSING_MAX_SUBCARRIERS] = {false};
+    float center_log[SENSING_MAX_SUBCARRIERS] = {0};
+    float scale_log[SENSING_MAX_SUBCARRIERS] = {0};
+    float relative_scale[SENSING_MAX_SUBCARRIERS] = {0};
 
     if (calibration == NULL) {
         return false;
@@ -206,28 +356,43 @@ bool sensing_calibrator_finalize(const sensing_calibrator_t *calibrator,
         return false;
     }
 
-    for (size_t rank = 0; rank < SENSING_MAX_SUBCARRIERS; rank++) {
+    const uint16_t expected_sample_count =
+        calibrator->valid_frames >= UINT16_MAX
+            ? UINT16_MAX
+            : (uint16_t)calibrator->valid_frames;
+    for (size_t index = 0; index < calibrator->observed_subcarriers; index++) {
+        if (calibrator->sample_count[index] != expected_sample_count ||
+            calibrator->zero_iq_count[index] == expected_sample_count) {
+            continue;
+        }
+
+        sensing_log_histogram_metrics(calibrator->amplitude_histogram[index],
+                                      &center_log[index],
+                                      &scale_log[index]);
+        if (!isfinite(center_log[index]) ||
+            !isfinite(scale_log[index]) ||
+            !(scale_log[index] > 0.0f)) {
+            continue;
+        }
+        relative_scale[index] =
+            scale_log[index] / fmaxf(fabsf(center_log[index]), 0.25f);
+        eligible[index] = true;
+    }
+
+    for (size_t rank = 0; rank < calibrator->observed_subcarriers; rank++) {
         size_t best_index = SENSING_MAX_SUBCARRIERS;
-        float best_cv = 0.0f;
+        float best_relative_scale = 0.0f;
 
-        for (size_t index = 0; index < SENSING_MAX_SUBCARRIERS; index++) {
-            const sensing_online_stats_t *stats = &calibrator->amplitude[index];
-            const float mean = sensing_stats_mean(stats);
-
-            if (ranked[index] ||
-                stats->count != calibrator->valid_frames ||
-                !(fabsf(mean) > SENSING_CALIBRATION_MEAN_EPSILON)) {
+        for (size_t index = 0; index < calibrator->observed_subcarriers; index++) {
+            if (ranked[index] || !eligible[index]) {
                 continue;
             }
-            const float variance = sensing_stats_variance(stats);
-            const float stddev = variance > 0.0f ? sqrtf(variance) : 0.0f;
-            const float cv = stddev / fabsf(mean);
 
             if (best_index == SENSING_MAX_SUBCARRIERS ||
-                cv < best_cv ||
-                (cv == best_cv && index < best_index)) {
+                relative_scale[index] < best_relative_scale ||
+                (relative_scale[index] == best_relative_scale && index < best_index)) {
                 best_index = index;
-                best_cv = cv;
+                best_relative_scale = relative_scale[index];
             }
         }
 
@@ -250,13 +415,10 @@ bool sensing_calibrator_finalize(const sensing_calibrator_t *calibrator,
 
     sensing_sort_calibration_indices(calibration);
     for (size_t index = 0; index < calibration->count; index++) {
-        const sensing_online_stats_t *stats = &calibrator->amplitude[calibration->indices[index]];
-        const float variance = sensing_stats_variance(stats);
-        const float stddev = variance > 0.0f ? sqrtf(variance) : 0.0f;
+        const size_t carrier = calibration->indices[index];
 
-        calibration->baseline_mean[index] = sensing_stats_mean(stats);
-        calibration->baseline_stddev[index] =
-            stddev < SENSING_CALIBRATION_STDDEV_FLOOR ? SENSING_CALIBRATION_STDDEV_FLOOR : stddev;
+        calibration->baseline_center_log[index] = center_log[carrier];
+        calibration->baseline_scale_log[index] = scale_log[carrier];
     }
     calibration->baseline_rssi = sensing_stats_mean(&calibrator->rssi);
     return true;
@@ -283,9 +445,9 @@ static bool sensing_pipeline_calibration_is_valid(const sensing_calibration_t *c
 
     for (size_t index = 0; index < calibration->count; index++) {
         if (calibration->indices[index] >= SENSING_MAX_SUBCARRIERS ||
-            !isfinite(calibration->baseline_mean[index]) ||
-            !isfinite(calibration->baseline_stddev[index]) ||
-            !(calibration->baseline_stddev[index] > 0.0f)) {
+            !isfinite(calibration->baseline_center_log[index]) ||
+            !isfinite(calibration->baseline_scale_log[index]) ||
+            !(calibration->baseline_scale_log[index] > 0.0f)) {
             return false;
         }
         if (index > 0 &&
@@ -346,11 +508,11 @@ static float sensing_pipeline_raw_distance(sensing_pipeline_t *pipeline,
 
     for (size_t index = 0; index < pipeline->calibration.count; index++) {
         const size_t csi_index = pipeline->calibration.indices[index] * 2;
-        const float amplitude = sensing_iq_amplitude(frame->csi[csi_index],
-                                                     frame->csi[csi_index + 1]);
+        const float log_amplitude = sensing_log_amplitude(frame->csi[csi_index],
+                                                          frame->csi[csi_index + 1]);
         float signed_z_score =
-            (amplitude - pipeline->calibration.baseline_mean[index]) /
-            pipeline->calibration.baseline_stddev[index];
+            (log_amplitude - pipeline->calibration.baseline_center_log[index]) /
+            pipeline->calibration.baseline_scale_log[index];
 
         if (signed_z_score > SENSING_Z_SCORE_CLIP) {
             signed_z_score = SENSING_Z_SCORE_CLIP;
