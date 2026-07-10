@@ -1,6 +1,5 @@
 import json
 import unittest
-from pathlib import Path
 from unittest import mock
 
 from dashboard.protocol import envelope, normalize_jsonl_record, normalize_line
@@ -151,14 +150,13 @@ class NormalizationTests(unittest.TestCase):
         self.assertEqual(result["kind"], "calibration")
         self.assertEqual(result["data"]["status"], "ready")
 
-    def test_normalizes_record_loaded_from_existing_capture(self):
-        capture_path = (
-            Path(__file__).parents[2]
-            / "captures"
-            / "phase2a-local-gated-bottle-final-COM3-20260615-190614.jsonl"
+    def test_normalizes_capture_shaped_record_without_private_fixture(self):
+        record = json.loads(
+            '{"type":"FUSION","motion":0.27,"presence":0.47,'
+            '"impact":0.64,"active":3,"stale":0,"offline":0,'
+            '"impact_nodes":2,"degraded":0,"state":"IMPACT_CANDIDATE",'
+            '"device_ms":187050,"host_timestamp":"2026-06-15T11:06:15.207Z"}'
         )
-        with capture_path.open(encoding="utf-8") as capture:
-            record = json.loads(next(capture))
 
         result = normalize_jsonl_record(
             record, source="replay", received_at_ms=1781523000000
