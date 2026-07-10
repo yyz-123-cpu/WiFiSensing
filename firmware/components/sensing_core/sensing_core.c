@@ -341,6 +341,16 @@ static bool sensing_calibration_index_is_spaced(const sensing_calibration_t *cal
     return true;
 }
 
+static bool sensing_calibration_candidate_is_better(
+    size_t candidate,
+    size_t best,
+    const float relative_scale[SENSING_MAX_SUBCARRIERS])
+{
+    return best == SENSING_MAX_SUBCARRIERS ||
+           relative_scale[candidate] < relative_scale[best] ||
+           (relative_scale[candidate] == relative_scale[best] && candidate < best);
+}
+
 static void sensing_sort_calibration_indices(sensing_calibration_t *calibration)
 {
     for (size_t index = 1; index < calibration->count; index++) {
@@ -446,20 +456,45 @@ bool sensing_calibrator_finalize(const sensing_calibrator_t *calibrator,
         return false;
     }
 
-    for (size_t rank = 0; rank < calibrator->observed_subcarriers; rank++) {
+    for (size_t region = 0; region < SENSING_SELECTED_SUBCARRIERS; region++) {
+        const size_t start = region * calibrator->observed_subcarriers /
+                             SENSING_SELECTED_SUBCARRIERS;
+        const size_t end = (region + 1U) * calibrator->observed_subcarriers /
+                           SENSING_SELECTED_SUBCARRIERS;
         size_t best_index = SENSING_MAX_SUBCARRIERS;
-        float best_relative_scale = 0.0f;
+
+        for (size_t index = start; index < end; index++) {
+            if (!eligible[index] ||
+                !sensing_calibration_index_is_spaced(calibration, (uint8_t)index)) {
+                continue;
+            }
+            if (sensing_calibration_candidate_is_better(index,
+                                                        best_index,
+                                                        relative_scale)) {
+                best_index = index;
+            }
+        }
+
+        if (best_index != SENSING_MAX_SUBCARRIERS) {
+            ranked[best_index] = true;
+            calibration->indices[calibration->count++] = (uint8_t)best_index;
+        }
+    }
+
+    for (size_t rank = 0;
+         calibration->count < SENSING_SELECTED_SUBCARRIERS &&
+         rank < calibrator->observed_subcarriers;
+         rank++) {
+        size_t best_index = SENSING_MAX_SUBCARRIERS;
 
         for (size_t index = 0; index < calibrator->observed_subcarriers; index++) {
             if (ranked[index] || !eligible[index]) {
                 continue;
             }
-
-            if (best_index == SENSING_MAX_SUBCARRIERS ||
-                relative_scale[index] < best_relative_scale ||
-                (relative_scale[index] == best_relative_scale && index < best_index)) {
+            if (sensing_calibration_candidate_is_better(index,
+                                                        best_index,
+                                                        relative_scale)) {
                 best_index = index;
-                best_relative_scale = relative_scale[index];
             }
         }
 
@@ -469,9 +504,6 @@ bool sensing_calibrator_finalize(const sensing_calibrator_t *calibrator,
         ranked[best_index] = true;
         if (sensing_calibration_index_is_spaced(calibration, (uint8_t)best_index)) {
             calibration->indices[calibration->count++] = (uint8_t)best_index;
-            if (calibration->count == SENSING_SELECTED_SUBCARRIERS) {
-                break;
-            }
         }
     }
 
