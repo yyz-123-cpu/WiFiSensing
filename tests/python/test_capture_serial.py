@@ -55,13 +55,25 @@ class ParseLineTests(unittest.TestCase):
 
     def test_parses_calibration_line_and_preserves_string(self):
         event = parse_line(
-            "CALIBRATION,node=1,status=ready,frames=3000,csi_pps=100.25,overflows=0"
+            "CALIBRATION,node=1,status=ready,frames=3000,csi_pps=100.25,overflows=0,"
+            "healthy=31,dead=4,saturated=2,noisy=7"
         )
 
         self.assertEqual(event["type"], "CALIBRATION")
         self.assertEqual(event["status"], "ready")
         self.assertEqual(event["frames"], 3000)
         self.assertEqual(event["csi_pps"], 100.25)
+        self.assertEqual(event["healthy"], 31)
+        self.assertEqual(event["dead"], 4)
+        self.assertEqual(event["saturated"], 2)
+        self.assertEqual(event["noisy"], 7)
+
+    def test_registers_calibration_health_fields_as_numeric(self):
+        self.assertTrue(
+            {"healthy", "dead", "saturated", "noisy"}.issubset(
+                capture_serial._NUMERIC_FIELDS
+            )
+        )
 
     def test_parses_fusion_line(self):
         event = parse_line(

@@ -636,7 +636,7 @@ static void receiver_runtime_restart_calibration(receiver_runtime_t *runtime, Ti
 
 static void receiver_runtime_finish_calibration(receiver_runtime_t *runtime, TickType_t now)
 {
-    sensing_calibration_t calibration;
+    sensing_calibration_t calibration = {0};
     const uint32_t frames = runtime->calibrator.valid_frames;
     const TickType_t elapsed = now - runtime->calibration_started;
     const uint32_t overflows =
@@ -653,12 +653,17 @@ static void receiver_runtime_finish_calibration(receiver_runtime_t *runtime, Tic
         sensing_pipeline_init(&runtime->pipeline, &calibration);
 
     printf("CALIBRATION,node=%d,status=%s,frames=%" PRIu32
-           ",csi_pps=%.2f,overflows=%" PRIu32 "\n",
+           ",csi_pps=%.2f,overflows=%" PRIu32
+           ",healthy=%u,dead=%u,saturated=%u,noisy=%u\n",
            CONFIG_SENSING_NODE_ID,
            ready ? "ready" : "failed",
            frames,
            (double)packet_rate,
-           overflows);
+           overflows,
+           (unsigned)calibration.healthy_candidates,
+           (unsigned)calibration.rejected_dead,
+           (unsigned)calibration.rejected_saturated,
+           (unsigned)calibration.rejected_noisy);
     if (ready) {
         runtime->calibrated = true;
     } else {

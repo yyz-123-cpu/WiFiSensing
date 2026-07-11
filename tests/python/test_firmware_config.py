@@ -31,6 +31,16 @@ class FirmwareConfigTests(unittest.TestCase):
         self.assertIn("CONFIG_SENSING_MIN_CALIBRATION_PPS=50", defaults)
         self.assertIn("Runtime quality and\n            loss scores still down-weight", kconfig)
 
+    def test_receiver_reports_calibration_carrier_health(self):
+        app_main = (ROOT / "firmware" / "main" / "app_main.c").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn(
+            '",healthy=%u,dead=%u,saturated=%u,noisy=%u\\n"',
+            app_main,
+        )
+
     def test_three_receiver_configs_have_unique_node_ids(self):
         expected = {
             "sdkconfig.receiver1": 1,
