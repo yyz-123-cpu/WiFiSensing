@@ -539,6 +539,8 @@ show hand-wave negative first, then bottle-topple positive. Explain the UI as
 
 # 2026-07-11 Phase 1A Robust Calibration Checkpoint
 
+- Dedicated clean-task handoff:
+  `docs/handoffs/2026-07-11-phase1a-hardware-phase1b-agent-handoff.md`.
 - Active branch: `codex/phase1-robust-csi-features`.
 - Approved design:
   `docs/superpowers/specs/2026-07-10-phase-1-robust-csi-feature-foundation-design.md`.
