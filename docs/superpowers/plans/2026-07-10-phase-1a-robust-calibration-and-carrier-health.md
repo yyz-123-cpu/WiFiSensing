@@ -144,7 +144,7 @@ Expected for both: command exits 0 and prints `Project build complete`.
 - Modify: `firmware/components/sensing_core/include/sensing_core.h`
 - Modify: `firmware/components/sensing_core/sensing_core.c`
 
-- [ ] **Step 1: Record the green baseline**
+- [x] **Step 1: Record the green baseline**
 
 Run the normal Host suite and Python suite before editing production code.
 
@@ -153,7 +153,7 @@ Expected:
 - Host: `10/10` tests pass.
 - Python: `116/116` tests pass.
 
-- [ ] **Step 2: Write failing tests for robust center, outliers, and quantization floor**
+- [x] **Step 2: Write failing tests for robust center, outliers, and quantization floor**
 
 Add a fixture that gives eligible carriers mostly amplitude 50, with a small
 number of amplitude 10/90 outliers. Add a separate fixture with amplitudes
@@ -213,7 +213,7 @@ Also change the API assertion in `main()` from `2` to `3` and add:
 TEST_ASSERT_TRUE(sizeof(sensing_calibrator_t) < 32U * 1024U);
 ```
 
-- [ ] **Step 3: Run the sensing executable and verify RED**
+- [x] **Step 3: Run the sensing executable and verify RED**
 
 Run the sensing-only command.
 
@@ -221,7 +221,7 @@ Expected: compilation fails because `baseline_center_log` and
 `baseline_scale_log` do not exist, or the new API assertion fails before the
 implementation is complete. This is the required RED result.
 
-- [ ] **Step 4: Add the bounded calibration representation**
+- [x] **Step 4: Add the bounded calibration representation**
 
 Replace per-carrier Welford amplitude state with this bounded shape. Keep
 `sensing_online_stats_t` because RSSI and existing public stats tests still use
@@ -294,7 +294,7 @@ All histogram and counter increments saturate at `UINT16_MAX`. A frame with a
 different CSI length from the first accepted calibration frame is rejected so a
 carrier's sample count cannot silently differ from `valid_frames`.
 
-- [ ] **Step 5: Migrate runtime normalization to the new log baseline**
+- [x] **Step 5: Migrate runtime normalization to the new log baseline**
 
 Update calibration validation and `sensing_pipeline_raw_distance()`:
 
@@ -322,7 +322,7 @@ replace the old `>= 0.001f` assertion with the quantization-floor assertions.
 Do not relax existing motion, presence, impact, or common-change behavioral
 thresholds.
 
-- [ ] **Step 6: Run GREEN and full regression**
+- [x] **Step 6: Run GREEN and full regression**
 
 Run the sensing executable, then normal Host CTest.
 
@@ -330,7 +330,7 @@ Expected: the new tests and all existing Host tests pass. If an old diagnostic
 test compares raw z-score magnitudes, update only that diagnostic magnitude to
 the new log units; behavioral score bounds must remain unchanged.
 
-- [ ] **Step 7: Commit Task 1**
+- [x] **Step 7: Commit Task 1**
 
 ```powershell
 git add firmware/components/sensing_core tests/host/test_sensing_core.c
@@ -344,7 +344,7 @@ git commit -m "feat: add robust log CSI calibration"
 - Modify: `tests/host/test_sensing_core.c`
 - Modify: `firmware/components/sensing_core/sensing_core.c`
 
-- [ ] **Step 1: Write failing carrier-health tests**
+- [x] **Step 1: Write failing carrier-health tests**
 
 Build one 128-byte CSI fixture with exactly 15 valid candidates spread across
 the carrier range, plus:
@@ -369,14 +369,14 @@ TEST_ASSERT_TRUE(calibration.healthy_candidates >= SENSING_SELECTED_SUBCARRIERS)
 Add a second test with fewer than 12 healthy candidates. It must expect
 `sensing_calibrator_finalize()` to return false and a fully zeroed calibration.
 
-- [ ] **Step 2: Run and verify RED**
+- [x] **Step 2: Run and verify RED**
 
 Run the sensing executable.
 
 Expected: at least the saturated carrier is selected or diagnostic counters do
 not match because health gates are not implemented.
 
-- [ ] **Step 3: Implement health classification**
+- [x] **Step 3: Implement health classification**
 
 Classify every fully observed candidate in this order:
 
@@ -402,12 +402,12 @@ Populate each diagnostic count exactly once. Do not downgrade a saturated
 carrier to merely noisy, because serial diagnostics must identify the primary
 reason.
 
-- [ ] **Step 4: Run GREEN and normal Host CTest**
+- [x] **Step 4: Run GREEN and normal Host CTest**
 
 Expected: health tests and all Host tests pass; the calibrator remains below
 32 KiB.
 
-- [ ] **Step 5: Commit Task 2**
+- [x] **Step 5: Commit Task 2**
 
 ```powershell
 git add firmware/components/sensing_core/sensing_core.c tests/host/test_sensing_core.c
@@ -421,7 +421,7 @@ git commit -m "feat: reject unhealthy CSI carriers"
 - Modify: `tests/host/test_sensing_core.c`
 - Modify: `firmware/components/sensing_core/sensing_core.c`
 
-- [ ] **Step 1: Write a failing clustered-candidate test**
+- [x] **Step 1: Write a failing clustered-candidate test**
 
 Create healthy carriers at indices `4, 6, 8, 10, 12, 14, 16, 20, 24, 32, 40,
 48, 52, 56, 60`. Give the low indices slightly lower robust variation so the
@@ -442,12 +442,12 @@ for (size_t index = 1; index < calibration.count; index++) {
 Finalize the same calibrator twice and assert byte-identical selected indices
 and baseline values within float tolerance.
 
-- [ ] **Step 2: Run and verify RED**
+- [x] **Step 2: Run and verify RED**
 
 Expected: the old global ranking fails the upper-range assertion or the first
 new deterministic-selection assertion.
 
-- [ ] **Step 3: Implement region-first selection**
+- [x] **Step 3: Implement region-first selection**
 
 Divide `[0, observed_subcarriers)` into 12 integer regions:
 
@@ -465,11 +465,11 @@ candidates by the same rank and fill while preserving minimum index distance 2.
 If 12 cannot be selected, zero the output and fail calibration. Sort selected
 indices ascending before copying center/scale into the calibration output.
 
-- [ ] **Step 4: Run GREEN and all Host tests**
+- [x] **Step 4: Run GREEN and all Host tests**
 
 Expected: deterministic distribution test and every existing Host test pass.
 
-- [ ] **Step 5: Commit Task 3**
+- [x] **Step 5: Commit Task 3**
 
 ```powershell
 git add firmware/components/sensing_core/sensing_core.c tests/host/test_sensing_core.c
@@ -485,7 +485,7 @@ git commit -m "feat: distribute selected CSI carriers"
 - Modify: `tests/python/test_capture_serial.py`
 - Modify: `tests/python/test_firmware_config.py`
 
-- [ ] **Step 1: Write the failing parser test**
+- [x] **Step 1: Write the failing parser test**
 
 First add a firmware-output contract test that is guaranteed to fail before the
 production format changes:
@@ -517,7 +517,7 @@ self.assertEqual(event["noisy"], 7)
 Add `healthy`, `dead`, `saturated`, and `noisy` to `_NUMERIC_FIELDS` so later
 validation code can treat them explicitly as numeric diagnostics.
 
-- [ ] **Step 2: Run and verify RED**
+- [x] **Step 2: Run and verify RED**
 
 Run:
 
@@ -529,7 +529,7 @@ python -m pytest tests/python/test_firmware_config.py `
 Expected: `test_receiver_reports_calibration_carrier_health` fails because
 `app_main.c` does not yet contain the four diagnostic fields.
 
-- [ ] **Step 3: Append diagnostics to the receiver calibration line**
+- [x] **Step 3: Append diagnostics to the receiver calibration line**
 
 Change the existing print format in `receiver_runtime_finish_calibration()` to:
 
@@ -552,13 +552,13 @@ Initialize `sensing_calibration_t calibration = {0};` so a failure before
 finalize still prints deterministic zeros. Keep all existing required fields and
 their order so old capture consumers remain compatible.
 
-- [ ] **Step 4: Run GREEN and Python regression**
+- [x] **Step 4: Run GREEN and Python regression**
 
 Run the parser test and then all Python tests.
 
 Expected: parser test passes and the complete Python count remains green.
 
-- [ ] **Step 5: Commit Task 4**
+- [x] **Step 5: Commit Task 4**
 
 ```powershell
 git add firmware/main/app_main.c tools/capture_serial.py `
@@ -573,7 +573,7 @@ git commit -m "feat: report CSI calibration health"
 - Modify: `docs/handoffs/current-context.md`
 - Modify: `docs/superpowers/plans/2026-07-10-algorithm-hardening-and-edge-ai.md`
 
-- [ ] **Step 1: Run all automated checks**
+- [x] **Step 1: Run all automated checks**
 
 Run normal Host CTest, strict Host CTest, and all Python tests.
 
@@ -584,7 +584,7 @@ Expected:
 - Python: all tests pass;
 - `git diff --check`: no output and exit 0.
 
-- [ ] **Step 2: Build coordinator and receiver 1 from the ASCII worktree**
+- [x] **Step 2: Build coordinator and receiver 1 from the ASCII worktree**
 
 Commit all source changes, create the detached ASCII worktree, and run the two
 ESP-IDF commands in **Reusable Commands**.
@@ -601,7 +601,7 @@ Select-String "$fw\build-phase1a-receiver1\config\sdkconfig.h" `
 Expected: coordinator has only coordinator enabled; receiver 1 has only
 receiver enabled.
 
-- [ ] **Step 3: Record resource evidence**
+- [x] **Step 3: Record resource evidence**
 
 Run:
 
@@ -615,7 +615,7 @@ Get-FileHash "$fw\build-phase1a-receiver1\wifi_sensing.bin" -Algorithm SHA256
 Record binary sizes, hashes, `sizeof(sensing_calibrator_t)`, API version 3, test
 counts, and commit in `docs/handoffs/current-context.md`.
 
-- [ ] **Step 4: Update the master plan honestly**
+- [x] **Step 4: Update the master plan honestly**
 
 In `2026-07-10-algorithm-hardening-and-edge-ai.md`:
 
@@ -627,7 +627,7 @@ In `2026-07-10-algorithm-hardening-and-edge-ai.md`:
 - add the parallel-read timeout to `Errors Encountered` with the successful
   smaller UTF-8 retry.
 
-- [ ] **Step 5: Commit documentation**
+- [x] **Step 5: Commit documentation**
 
 ```powershell
 git add docs/handoffs/current-context.md `

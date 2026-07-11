@@ -536,3 +536,46 @@ show hand-wave negative first, then bottle-topple positive. Explain the UI as
 - Next active work after Phase 0 closes: Phase 1 robust/time-normalized CSI
   features. Do not start free-form threshold tuning before the Phase 0 test and
   build gate is recorded.
+
+# 2026-07-11 Phase 1A Robust Calibration Checkpoint
+
+- Active branch: `codex/phase1-robust-csi-features`.
+- Approved design:
+  `docs/superpowers/specs/2026-07-10-phase-1-robust-csi-feature-foundation-design.md`.
+- Executed plan:
+  `docs/superpowers/plans/2026-07-10-phase-1a-robust-calibration-and-carrier-health.md`.
+- Implemented receiver-side changes:
+  - log-amplitude calibration with a fixed 64-bin histogram;
+  - median/MAD/IQR robust scale with a one-count quantization floor;
+  - dead, saturated, and cohort-noisy carrier rejection;
+  - deterministic 12-region spectral selection with spacing at least 2;
+  - API version 3 and extended `CALIBRATION` diagnostics:
+    `healthy`, `dead`, `saturated`, and `noisy`.
+- Review finding fixed before Task 3:
+  `sensing_calibrator_push()` now rejects the 65,536th frame so uint16 carrier
+  counters cannot silently distort health ratios.
+- Feature protocol remains version 1 and 30 bytes. Fusion/event/dashboard code
+  was not changed in Phase 1A.
+- Reproducible verification at commit `fb90fb4`:
+  - normal Host CTest: `10/10`;
+  - strict Host CTest: `10/10` with `-Wall -Wextra -Werror -pedantic`;
+  - Python: `118/118`;
+  - `sensing_calibrator_t`: 25,748 bytes;
+  - `sensing_pipeline_t`: 1,208 bytes;
+  - `sensing_calibration_t`: 124 bytes.
+- ESP-IDF 5.5.1 ASCII-worktree images:
+  - coordinator: 784,368 bytes,
+    SHA-256 `E4257C8AAD9F5A078B422FC6F967E6232E63E2203AA7D8636A7B5060FD0AC602`;
+  - receiver 1: 784,144 bytes,
+    SHA-256 `5158A06D4B96124955550C271F940A32876438C77ADBDC0261B82345B231756B`;
+  - receiver 2: 784,160 bytes,
+    SHA-256 `96434D038B6EDCCF68DBB37598984DD41D46EA017AE680D1118A04B22F92ADD7`;
+  - receiver 3: 784,160 bytes,
+    SHA-256 `9F8EA9ABF387EE5FCA836B2E8160389B127CB1528958E810F527D47D0896DFDA`.
+- Generated roles were inspected: coordinator has only coordinator enabled;
+  receiver images have node IDs 1, 2, and 3 respectively.
+- No Phase 1A image has been flashed yet. Remaining gate:
+  map current COM ports by factory MAC, flash TX/N1/N2/N3, calibrate in an empty
+  fixed scene, and capture at least 120 seconds. Require `healthy >= 12`, zero
+  calibration overflows, no reset/crash signature, and continuous feature data.
+- After the hardware smoke passes, write the Phase 1B fixed-rate timeline plan.

@@ -55,16 +55,17 @@ Acceptance gate:
 
 ### Phase 1 - Stabilize CSI Features
 
-Status: PENDING
+Status: IN PROGRESS - Phase 1A software gate complete; hardware smoke pending
 
 Tasks:
 
-- [ ] Retain the three-frame median filter, residual reference, quiet release,
+- [x] Retain the three-frame median filter, residual reference, quiet release,
       and quiet RSSI rebase from final-field testing.
-- [ ] Replace tiny standard-deviation scaling with robust MAD/IQR scaling and a
+- [x] Replace tiny standard-deviation scaling with robust MAD/IQR scaling and a
       quantization-aware floor.
-- [ ] Reject dead, saturated, and persistently noisy subcarriers; select carriers
-      using both stability and task usefulness.
+- [x] Reject dead, saturated, and persistently noisy subcarriers; select healthy
+      carriers using stability and spectral distribution.
+- [ ] Add a versioned evidence-generated task-usefulness profile.
 - [ ] Add frame-level common-gain/RSSI normalization and use noise floor/SNR in
       quality estimation.
 - [ ] Convert frame-count windows to timestamped windows or a fixed-rate feature
@@ -156,9 +157,10 @@ Acceptance gate:
 
 ## Current Priority
 
-Phase 0 is complete. Phase 1 is the next phase, but no Phase 1 production change
-has started yet. Begin with failing tests for robust scale estimation and
-time-normalized windows before changing the sensing implementation.
+Phase 0 is complete. Phase 1A robust calibration and carrier-health software is
+implemented and verified; the short three-receiver hardware smoke remains open.
+After that smoke gate, write the Phase 1B implementation plan and begin with
+failing packet-rate equivalence tests for the fixed-rate feature timeline.
 
 ## Phase 0 Inventory
 
@@ -188,6 +190,11 @@ time-normalized windows before changing the sensing implementation.
 | Directory junction still resolved to the Chinese source path during IDF Kconfig generation | 1 | Created a real detached ASCII Git worktree and applied the current firmware diff there. |
 | First full coordinator and receiver IDF builds exceeded the 180-second tool wait | 2 | Verified artifacts/process exit, then ran an incremental build to obtain an explicit successful completion. |
 | Requested review subagent could not start because its service usage limit was reached | 1 | Continued with local diff review, strict compiler checks, and complete automated tests. |
+| Parallel PowerShell context read exceeded the wrapper timeout | 1 | Retried smaller UTF-8 non-login reads with independent timeouts. |
+| MinGW could not regenerate Host dependency files from the Chinese repository path | 1 | Moved all Host CMake/CTest verification to a real detached ASCII Git worktree. |
+| A Python test depended on an ignored private JSONL capture | 1 | Replaced the dependency with an equivalent inline capture-shaped fixture; clean worktrees now run the full suite. |
+| Initial IDF command lacked the exported Ninja/tool PATH | 1 | Set `IDF_PYTHON_ENV_PATH` and invoked the official `export.ps1` before every build. |
+| Parallel full IDF builds exceeded the 10-minute wrapper while Ninja children continued | 1 | Waited for both child processes, verified artifacts, then ran incremental builds to obtain explicit `Project build complete` exits. |
 
 ## Decision Log
 
@@ -196,3 +203,7 @@ time-normalized windows before changing the sensing implementation.
   the final-field repository and GitHub main contain divergent implementations.
 - 2026-07-10: Defined edge-AI deployment as a board-invoked `.espdl` model with
   reproducible holdout and resource measurements.
+- 2026-07-11: Completed the Phase 1A software gate with robust log-amplitude
+  calibration, explicit carrier health gates, deterministic spectral selection,
+  and backward-compatible calibration diagnostics. Hardware smoke remains a
+  separate acceptance requirement.
